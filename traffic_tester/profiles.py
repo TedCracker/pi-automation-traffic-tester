@@ -13,6 +13,7 @@ from . import __version__
 SCHEMA_VERSION = 1
 FORMAT = "traffic-tester-profiles"
 BAUD_MIN, BAUD_MAX = 300, 4_000_000
+SERIAL_BAUD_DEFAULT = 38400          # new serial tests and the built-in serial presets (the Orbit transfer-trip preset keeps the radio's 19200)
 IDLE_GAPS_MAX_COUNT, IDLE_GAP_MAX_S = 12, 86400
 
 NETEM_PRESETS: Dict[str, Dict[str, Any]] = {
@@ -25,8 +26,8 @@ NETEM_PRESETS: Dict[str, Dict[str, Any]] = {
 
 
 class Serial(BaseModel):
-    port: str = "auto"
-    baud: int = 19200
+    port: str = "auto"                  # "auto" = the USB-serial adapter plugged in, picked at the start of each run on each Pi (factory.resolve_serial_port)
+    baud: int = SERIAL_BAUD_DEFAULT
     bytesize: int = 8
     parity: Literal["N", "E", "O"] = "N"
     stopbits: Literal[1, 2] = 1
@@ -115,6 +116,7 @@ class Endpoint(BaseModel):
     port: Optional[int] = Field(None, ge=1, le=65535)    # test port on that Pi (blank = the test's own port)
     serial_port: str = Field("", max_length=120)   # serial tests: that Pi's port ("" = the test's serial port, "auto" = first adapter)
     iface: str = Field("auto", max_length=40)     # network port used for raw / GOOSE / generator traffic ("auto" = first wired port)
+    exact: bool = False                           # send to `host` exactly, even though `pi` names the Pi too (the baseline set: the address on the direct cable)
 
     @field_validator("host")
     @classmethod
@@ -222,6 +224,9 @@ class GenTarget(BaseModel):
     latency_percentile: Literal[50, 95, 99, 100] = 99
     max_jitter_ms: Optional[float] = Field(None, gt=0)
     min_throughput_mbps: Optional[float] = Field(None, ge=0)
+    latency_basis: Literal["one_way", "half_rtt"] = "one_way"      # half_rtt = one-way ESTIMATE: round trip / 2 (needs echo probes, not synced clocks)
+    min_availability_pct: Optional[float] = Field(None, ge=0, le=100)
+    max_outage_ms: Optional[float] = Field(None, gt=0)             # longest silence allowed (maximum recovery time)
     example: bool = True                                    # still the built-in sample value (the screens label it "example target"); editing it makes it the user's own
 
 
@@ -272,6 +277,17 @@ class GenRule(BaseModel):
     max_jitter_ms: Optional[float] = Field(None, gt=0)
     min_throughput_mbps: Optional[float] = Field(None, ge=0)
     min_clean_mbps: Optional[float] = Field(None, gt=0, le=10_000)      # Throughput in steps: "needs at least N Mb/s clean"
+    latency_basis: Literal["one_way", "half_rtt"] = "one_way"
+    min_availability_pct: Optional[float] = Field(None, ge=0, le=100)
+    max_outage_ms: Optional[float] = Field(None, gt=0)
+
+
+class GenAvail(BaseModel):
+    """How availability and outages are measured (docs/SPEC.md 17)."""
+    ses_loss_pct: float = Field(30, gt=0, le=100)          # a second that loses at least this share is severely errored
+    outage_intervals: float = Field(3, ge=1, le=100000)    # an outage = nothing received for more than N send intervals ...
+    min_gap_ms: float = Field(20, ge=0, le=60_000)         # ... and never less than this (ordinary scheduling jitter)
+    failover: bool = False                                 # a failover test: the outage list leads the result, and the run waits for the link to return
 
 
 GEN_STEP_FRACTIONS = [0.125, 0.25, 0.5, 0.75, 1.0]
@@ -296,7 +312,7 @@ class GenSteps(BaseModel):
         return v
 
 
-TESTSET_GROUPS = ("da", "fan", "link", "mine")
+TESTSET_GROUPS = ("fit", "da", "fan", "link", "mine")
 
 
 class GenTestSet(BaseModel):
@@ -304,7 +320,7 @@ class GenTestSet(BaseModel):
     Step 1 = each application alone (short, not judged), step 2 = all together (judged against each application's target), step 3 = all together
     plus fill traffic (shown, not judged)."""
     enabled: bool = False
-    group: Literal["da", "fan", "link", "mine"] = "mine"
+    group: Literal["fit", "da", "fan", "link", "mine"] = "mine"
     alone: bool = True                                      # step 1
     alone_s: float = Field(20, ge=5, le=300)
     fill: bool = False                                      # step 3
@@ -331,6 +347,7 @@ class GenCfg(BaseModel):
     local_host: str = ""                    # this Pi's data address (for streams B -> A); blank = from the port
     rule: GenRule = GenRule()
     steps: GenSteps = GenSteps()
+    avail: GenAvail = GenAvail()
 
     @model_validator(mode="after")
     def _steps_ok(self):
@@ -564,14 +581,15 @@ def merge_profile(default: dict, override: Optional[dict]) -> dict:
 
 
 def builtin_presets() -> List[dict]:
-    return _trip_presets() + generator_presets() + sniffer_presets() + testset_presets()
+    from .fitness import fitness_presets
+    return _trip_presets() + generator_presets() + sniffer_presets() + testset_presets() + fitness_presets()
 
 
 TRIP_INFO = {
  "DER trip test": {
   "what": "How quickly a small “trip” message gets across a serial link and back. It checks that a protection signal, like a breaker trip sent to a distributed energy resource (DER), arrives inside the time limit.",
-  "how": "The sending Pi (the one you press Start on, unless you Swap in From → To) sends a 7-byte message every 10 ms down the serial cable or radio. The Pi you send to sends each one straight back and the sending Pi times every round trip. After the main run it also goes quiet for 5 s, 30 s and 2 min, then sends one message, to see how long the first message takes when the link has been idle (a radio can be slow to wake up). Runs 10 minutes at 19200 baud (bits per second).",
-  "need": "A USB-serial adapter (or the Pi's serial pins) on each Pi, joined by a null-modem cable for a bench test or through the radios' serial ports. Tick the Pi that answers under From → To (⇅ Swap if it should send); the answering Pi needs nothing set up, but its serial port must use the same speed and is busy while the test runs. The clocks only matter for the one-way directions.",
+  "how": "The sending Pi (the one you press Start on, unless you Swap in From → To) sends a 7-byte message every 10 ms down the serial cable or radio. The Pi you send to sends each one straight back and the sending Pi times every round trip. After the main run it also goes quiet for 5 s, 30 s and 2 min, then sends one message, to see how long the first message takes when the link has been idle (a radio can be slow to wake up). Runs 10 minutes at 38400 baud (bits per second).",
+  "need": "A USB-serial adapter (or the Pi's serial pins) on each Pi, joined by a null-modem cable for a bench test or through the radios' serial ports (set each radio's serial port to the same speed, 38400, or change the test's speed to match the radio). Each Pi finds its USB-serial adapter by itself (Port: Automatic). Tick the Pi that answers under From → To (⇅ Swap if it should send); the answering Pi needs nothing set up, but its serial port is busy while the test runs. The clocks only matter for the one-way directions.",
   "pass_means": "Pass = 99 out of every 100 round trips took 60 ms or less, and no more than 0.1 % of messages were lost. The first message after each quiet period must also be inside the limit. One bad message in a thousand is allowed; a pattern of slow ones is not.",
   "typical": "Proving a serial path over an 5G router or FirstNet radio can carry a DER trip signal inside 60 ms before it is used in the field."
  },
@@ -605,8 +623,8 @@ TRIP_INFO = {
  },
  "Back-to-back baseline": {
   "what": "How much delay the two Pis and their adapters add by themselves. You run it with a short cable and no radio, so the answer is the equipment's own overhead.",
-  "how": "The two Pis are joined directly by a null-modem cable. The sending Pi sends a small message every 20 ms at 115200 baud for one minute; the other Pi sends each one back. Anything over a few milliseconds points at a slow adapter setting, not at the network.",
-  "need": "One null-modem serial cable (or two USB-serial adapters wired to each other) between the Pis, with the same speed (115200 baud) on both. Tick the Pi that answers under From → To (⇅ Swap if it should send).",
+  "how": "The two Pis are joined directly by a null-modem cable. The sending Pi sends a small message every 20 ms at 38400 baud for one minute; the other Pi sends each one back. The wire itself takes about 4 ms of the round trip at this speed; much more than that points at a slow adapter setting, not at the network.",
+  "need": "One null-modem serial cable (or two USB-serial adapters wired to each other) between the Pis, with the same speed (38400 baud) on both; each Pi finds its USB-serial adapter by itself (Port: Automatic). Tick the Pi that answers under From → To (⇅ Swap if it should send).",
   "pass_means": "Pass = 99 out of every 100 round trips took 10 ms or less and none were lost. This is a stricter limit than the real tests because there is no radio in the way.",
   "typical": "Run it once before the real link tests so you know the Pis are not the reason a later result looks slow."
  },
@@ -639,7 +657,7 @@ TRIP_INFO["DER trip \u2014 Mirrored Bits mode"] = {
 TRIP_INFO["DER transfer trip \u2014 Orbit radio (2 s budget)"] = {
     "what": "Two Pis act as the two protection relays of a DER transfer-trip scheme: one is the substation relay (SEL-351 / 751 / 651R class), the other the DER intertie relay (SEL-700GT class). The stream runs nonstop in both directions, like real Mirrored Bits, through the radio's serial port. It measures the round trip of every single frame, counts every lost or damaged frame, and checks whether the 200 ms round trip (about 100 ms each way) holds even for the slowest 1 frame in 1000. Our own frame format: NOT wire-compatible with SEL relays.",
     "how": "Each Pi sends a 19-byte frame back to back: eight status bits, a frame number, the send time, the number and send time of the last frame it received from the other end, and a CRC (checksum). At 19200 baud one frame takes 9.9 ms, so about 100 frames a second in each direction. Each side returns what it last heard, so each side can work out the round trip with no clock sync (minus the time it held the frame). A frame with a bad CRC is thrown away and counted; gaps in the frame numbers give the exact number of lost frames. A bit only counts after two good frames in a row show the same value, and a bad or missing frame drops the channel (ROK) at once. The substation Pi flips the trip bit (TMB1) every 2 s and the DER Pi notes when it sees it. Every figure is kept as a running summary, so a run of days uses no more memory and about 1 MB of storage per day. Set the duration (24 h to start; run for days to catch the worst case).",
-    "need": "A USB-serial adapter (or the Pi's serial pins) on each Pi, the serial cable of each Pi going into the Orbit radio's serial port at 19200 baud (9600 also works); for a bench check use a null-modem cable between the Pis. Set each Orbit to send ONE message per packet: a short character timeout (about 2 character times, around 1 ms at 19200 baud) and a packet size equal to the frame (19 bytes), otherwise it may hold serial bytes back and add delay. The Pi does not change the Orbit; type what you set into \"Radio serial packetization\" so every result records it. The Pi you send to joins in for the length of the test (mirror image: PROTO B, IDs swapped). One-way times need GPS time on both Pis, which is not built in: until then one-way = round trip / 2, and says so.",
+    "need": "A USB-serial adapter (or the Pi's serial pins) on each Pi, the serial cable of each Pi going into the Orbit radio's serial port. The speed must be set to match the radio's serial port (38400 recommended); this test is shipped at 19200 (9600 also works), so pick the radio's speed before you start; for a bench check use a null-modem cable between the Pis. Set each Orbit to send ONE message per packet: a short character timeout (about 2 character times, around 1 ms at 19200 baud) and a packet size equal to the frame (19 bytes), otherwise it may hold serial bytes back and add delay. The Pi does not change the Orbit; type what you set into \"Radio serial packetization\" so every result records it. The Pi you send to joins in for the length of the test (mirror image: PROTO B, IDs swapped). One-way times need GPS time on both Pis, which is not built in: until then one-way = round trip / 2, and says so.",
     "pass_means": "Pass = 99.9 out of every 100 frames came round in 200 ms or less (the 99.9th percentile), no more than 0.1 % of frames were lost, ROK was down for no more than 0.1 % of the time, and RBAD never asserted. The result also shows the median, 95th, 99th, 99.9th and slowest round trip, frames lost, CRC errors, number of outages and the longest one. A bench result over a cable is not the radio result.",
     "typical": "Showing that a radio link meets the transfer-trip budget (IEEE 1547 allows 2,000 ms in total; the link should use well under 100 ms of it), including the rare slow frame that a short test never sees."
 }
@@ -651,7 +669,7 @@ def _trip_presets() -> List[dict]:
         _preset("DER trip test",
                 "Emulates a Mirrored Bits trip signal over a serial link: a small message every 10 ms for 10 minutes, "
                 "plus 'first message after quiet' checks. Pass = 99 % of messages arrive within 60 ms.",
-                transport="serial", serial={"baud": 19200}, frame="compact", interval_ms=10, duration_s=600, length_choices=[60, 600, 3600, 86400],
+                transport="serial", serial={"baud": 38400}, frame="compact", interval_ms=10, duration_s=600, length_choices=[60, 600, 3600, 86400],
                 threshold_ms=60, idle_gaps_s=idle, idle_repeats=3, rule={"percentile": 99}),
         _preset("DER trip — Mirrored Bits mode",
                 "A pair of SEL-2505-style Mirrored Bits emulators, one at each end: full messages nonstop, ROK / RBAD / CBAD, and the time for a bit change to cross. "
@@ -660,7 +678,7 @@ def _trip_presets() -> List[dict]:
                 transport="serial", serial={"baud": 38400}, mode="mirrored", frame="compact", interval_ms=50, duration_s=600, length_choices=[60, 600, 3600, 86400],
                 threshold_ms=60, rule={"percentile": 99}, mirrored={"codec": "trip", "limit_basis": "one_way_est"}),
         _preset("DER transfer trip \u2014 Orbit radio (2 s budget)",
-                "Substation relay (SEL-351/751/651R class) \u2192 DER relay (SEL-700GT class), nonstop frames both ways over the radio's serial port at 19200 baud (a 19-byte frame every 9.9 ms): "
+                "Substation relay (SEL-351/751/651R class) \u2192 DER relay (SEL-700GT class), nonstop frames both ways over the radio's serial port at 19200 baud (a 19-byte frame every 9.9 ms; set to match the radio's serial port, 38400 recommended): "
                 "round trip of every frame from the echo, lost frames, CRC errors, outages. Pass = 99.9 % of round trips within 200 ms. Run for days to catch the worst case. Our own frame format: not SEL wire-compatible.",
                 transport="serial", serial={"baud": 19200}, mode="mirrored", frame="compact", interval_ms=10, duration_s=24 * 3600, length_choices=[60, 600, 3600, 86400],
                 threshold_ms=200, timeout_ms=1000, rule={"percentile": 99.9, "max_loss_pct": 0.1},
@@ -679,11 +697,11 @@ def _trip_presets() -> List[dict]:
                 idle_gaps_s=idle, idle_repeats=2),
         _preset("Overnight soak",
                 "12-hour serial test with quiet-period checks (up to 10 minutes) mixed in. Summaries every 10 s.",
-                transport="serial", serial={"baud": 19200}, interval_ms=100, duration_s=12 * 3600, threshold_ms=60,
+                transport="serial", serial={"baud": 38400}, interval_ms=100, duration_s=12 * 3600, threshold_ms=60,
                 idle_gaps_s=[5, 30, 120, 600], idle_repeats=3, idle_mode="interleaved", summary_interval_s=10),
         _preset("Back-to-back baseline",
                 "Two Pis joined by a null-modem cable (no radio). Measures the delay added by the Pis and adapters themselves.",
-                transport="serial", serial={"baud": 115200}, interval_ms=20, duration_s=60, threshold_ms=10, length_choices=[60, 600, 3600],
+                transport="serial", serial={"baud": 38400}, interval_ms=20, duration_s=60, threshold_ms=10, length_choices=[60, 600, 3600],
                 timeout_ms=200, rule={"percentile": 99, "max_loss_pct": 0}),
         _preset("GOOSE trip test - L2",
                 "Layer-2 GOOSE (Ethernet, VLAN priority 4) event round trip across the link. Pass = 99 % within 60 ms.",

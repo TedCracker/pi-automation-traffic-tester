@@ -8,6 +8,7 @@ import { wifiCheck, turnOff } from './wifi.js';
 import { readyHtml } from './home.js';
 import { genConn, defaultEnds } from './generator.js';
 import { tsResultHtml } from './tsresult.js';
+import { linkDownHtml, outagesSoFar, outageText } from './avail.js';
 
 export { isTestset };
 // is the run in front of us (running, or just finished and not cleared) a test set?
@@ -28,6 +29,8 @@ const mbpsOf = s => s.burst_gap_ms > 0 || s.rate.pps != null ? ppsOf(s) * meanSi
 const rateText = s => s.burst_gap_ms > 0 ? `${s.burst_packets} pkt / ${+(s.burst_gap_ms / 1000).toFixed(2)} s` : s.rate.pps != null ? `${g3(s.rate.pps)} pkt/s` : `${g3(s.rate.mbps)} Mb/s`;
 const sizeText = s => s.size.mode === 'fixed' ? `${s.size.size} B` : s.size.mode === 'range' ? `${s.size.min}–${s.size.max} B` : 'IMIX';
 const subLine = s => `${TYPES[s.type] || s.type} · ${rateText(s)}`;
+const isHalf = t => !!t && t.latency_basis === 'half_rtt';
+const extraLine = t => [t.min_availability_pct != null ? `available ≥ ${t.min_availability_pct} %` : '', t.max_outage_ms != null ? `outage ≤ ${outageText(t.max_outage_ms)}` : '', t.max_latency_ms != null && isHalf(t) ? 'latency = one-way est. (RTT/2)' : ''].filter(Boolean).join(' · ');
 const pKey = t => !t || t.latency_percentile === 100 ? 'max' : 'p' + (t.latency_percentile || 99);
 const tgtOf = (s, p) => s.target || { ...(p.gen.rule || {}), latency_percentile: (p.gen.rule || {}).latency_percentile || 99 };
 const aloneNow = () => { const g = S.gen.last, t = g && g.testset; return !t || t.kind === 'alone'; };
@@ -135,13 +138,15 @@ function appsHtml(p, v, cur) {
   const rows = sts.map((s, i) => {
     const t = tgtOf(s, p), n = !setup && cur ? cur[i] : null, isOn = on(i);
     if (setup) return `<tr class="${isOn ? '' : 'off'}" data-testid="ts-row-${i + 1}"><td class="tg"><button type="button" class="swb ${isOn ? 'on' : ''}" role="switch" aria-checked="${isOn}" aria-label="${esc(s.name)} on" data-ts="tgl" data-i="${i}" data-testid="ts-on-${i + 1}"><i></i></button></td>
-      <td class="nm"><button type="button" class="appname" data-ts="edit" data-i="${i}" data-testid="ts-app-${i + 1}"><b>${esc(s.name)}</b><small>${esc(subLine(s))}</small></button></td>
+      <td class="nm"><button type="button" class="appname" data-ts="edit" data-i="${i}" data-testid="ts-app-${i + 1}"><b>${esc(s.name)}</b><small>${esc(subLine(s))}</small>${extraLine(t) ? `<small data-testid="ts-extra-${i + 1}">${esc(extraLine(t))}</small>` : ''}</button></td>
       ${targetCell(s, 'max_latency_ms', 'ms', i, p)}${targetCell(s, 'max_loss_pct', '%', i, p)}${targetCell(s, 'max_jitter_ms', 'ms', i, p).replace('class="n tgtc"', 'class="n tgtc t2"')}${targetCell(s, 'min_throughput_mbps', 'Mb/s', i, p).replace('class="n tgtc"', 'class="n tgtc t2"')}</tr>`;
     const has = n && n.has && isOn, bl = has ? lvl(n.loss, t.max_loss_pct) : '', bt = has ? lvl(n.lat, t.max_latency_ms) : '', bj = has ? lvl(n.jit, t.max_jitter_ms) : '';
-    const state = !has ? '' : (bl.includes('bad') || bt.includes('bad') || bj.includes('bad') || (t.min_throughput_mbps && v === 'result' && n.mbps < t.min_throughput_mbps)) ? 'bad' : (bl || bt || bj) ? 'amb' : 'ok';
+    const down = has && n.down != null, outBad = has && t.max_outage_ms != null && (n.maxOut > t.max_outage_ms || (down && n.down * 1000 > t.max_outage_ms));
+    const avBad = has && t.min_availability_pct != null && n.av != null && n.av < t.min_availability_pct;
+    const state = !has ? '' : (down || outBad || avBad || bl.includes('bad') || bt.includes('bad') || bj.includes('bad') || (t.min_throughput_mbps && v === 'result' && n.mbps < t.min_throughput_mbps)) ? 'bad' : (bl || bt || bj) ? 'amb' : 'ok';
     return `<tr class="${isOn ? '' : 'off'} ${state === 'bad' ? 'bad' : state === 'amb' ? 'amb' : ''}" data-testid="ts-row-${i + 1}"><td class="tg"><button type="button" class="swb ${isOn ? 'on' : ''}" role="switch" aria-checked="${isOn}" aria-label="${esc(s.name)} on" data-ts="tgl" data-i="${i}" data-testid="ts-on-${i + 1}" ${v === 'run' && !aloneNow() && sts[i].enabled !== false ? '' : 'disabled'}><i></i></button></td>
-      <td class="nm"><b>${esc(s.name)}</b><small>${esc(subLine(s))}${n && n.step ? ' · ' + esc(n.step) : ''}</small>${state ? `<em class="stw ${state}">${state === 'bad' ? 'FAILING' : state === 'amb' ? 'CLOSE' : 'PASSING'}</em>` : ''}</td>
-      <td class="n${bt}">${has && n.lat != null ? Math.round(n.lat * 10) / 10 : dash}${t.max_latency_ms != null ? `<small>≤ ${g3(t.max_latency_ms)} ms · ${pKey(t)}</small>` : ''}</td>
+      <td class="nm"><b>${esc(s.name)}</b><small>${esc(subLine(s))}${n && n.step ? ' · ' + esc(n.step) : ''}</small>${n && n.outText ? `<small data-testid="ts-outages-${i + 1}">${esc(n.outText)}</small>` : ''}${extraLine(t) ? `<small>${esc(extraLine(t))}</small>` : ''}${state ? `<em class="stw ${state}">${state === 'bad' ? 'FAILING' : state === 'amb' ? 'CLOSE' : 'PASSING'}</em>` : ''}</td>
+      <td class="n${bt}">${has && n.lat != null ? Math.round(n.lat * 10) / 10 : dash}${t.max_latency_ms != null ? `<small>≤ ${g3(t.max_latency_ms)} ms · ${pKey(t)}${isHalf(t) ? ' · RTT/2' : ''}</small>` : ''}</td>
       <td class="n${bl}">${has ? f2(n.loss) : dash}${t.max_loss_pct != null ? `<small>≤ ${g3(t.max_loss_pct)} %</small>` : ''}</td>
       <td class="n t2${bj}">${has && n.jit != null ? n.jit.toFixed(1) : dash}${t.max_jitter_ms != null ? `<small>≤ ${g3(t.max_jitter_ms)} ms</small>` : ''}</td>
       <td class="n t2">${has ? f2(n.mbps) : dash}${t.min_throughput_mbps ? `<small>≥ ${g3(t.min_throughput_mbps)}</small>` : ''}</td>
@@ -188,12 +193,16 @@ function numbers() {
   for (const st of done) for (const [k, m] of Object.entries(st.apps)) last[k] = { m, step: STEP_NAMES[st.kind] };
   sts.forEach((s, i) => {
     const t = tgtOf(s, p), pk = pKey(t), m = last[i];
-    if (m) now[i] = { has: true, loss: m.m.loss_pct, lat: (m.m.lat_ms || {})[pk], jit: m.m.jitter_ms, mbps: m.m.rx_mbps, step: m.step.toLowerCase() };
+    const half = isHalf(t), rtt = m && (m.m.rtt_ms || {})[pk];
+    if (m) now[i] = { has: true, loss: m.m.loss_pct, lat: half ? (rtt == null ? null : rtt / 2) : (m.m.lat_ms || {})[pk], jit: m.m.jitter_ms, mbps: m.m.rx_mbps, step: m.step.toLowerCase(),
+      av: (m.m.avail || {}).availability_pct, maxOut: (m.m.outages || {}).max_ms };
   });
   if (g && g.streams_now) for (const x of g.streams_now) {
     const s = sts[x.i]; if (!s) continue;
     const lp = x.tx_pkts ? 100 * x.lost / x.tx_pkts : 0;
-    now[x.i] = { ...(now[x.i] || {}), has: true, on: x.on, loss: lp, lat: x.lat_ms, jit: x.jit_ms, mbps: x.rx_mbps, step: ts ? ts.kind : '' };
+    const half = isHalf(tgtOf(s, p));
+    now[x.i] = { ...(now[x.i] || {}), has: true, on: x.on, loss: lp, lat: half ? (x.rtt_ms == null ? null : x.rtt_ms / 2) : x.lat_ms, jit: x.jit_ms, mbps: x.rx_mbps, step: ts ? ts.kind : '',
+      down: x.down_s, maxOut: x.max_outage_ms, outText: outagesSoFar(x) };
   }
   return now;
 }
@@ -209,8 +218,9 @@ function stepStrip() {
 function liveUpdate(root) {
   const box = $('#tsLive', root); if (!box) return;
   const p = S.live.profile || T.p; if (!p) return;
-  if (!$('#tsStrip', box)) box.innerHTML = '<div id="tsStrip"></div><div id="tsTab"></div>';
+  if (!$('#tsStrip', box)) box.innerHTML = '<div id="tsDown"></div><div id="tsStrip"></div><div id="tsTab"></div>';
   $('#tsStrip', box).innerHTML = stepStrip();
+  $('#tsDown', box).innerHTML = linkDownHtml(S.gen.last, p.gen.streams);
   const html = appsHtml(p, 'run', numbers()), tab = $('#tsTab', box), body = $('#tsRows', tab);
   if (!body) { tab.innerHTML = html; return; }
   const t = document.createElement('div'); t.innerHTML = html;
@@ -265,14 +275,16 @@ async function editSheet(i, root) {
       <label class="f"><span>Packet size (bytes)</span><input type="number" min="24" max="9000" data-k="size" data-testid="ts-ed-size" value="${s.size.mode === 'fixed' ? s.size.size : s.size.max}" ${s.size.mode === 'fixed' ? '' : 'disabled'}></label></div>
     <h4 class="libg">Target <span class="muted">(blank = not judged)</span></h4><div class="grid g2">${num_('max_loss_pct', 'Loss ≤', t.max_loss_pct, '%')}${num_('max_latency_ms', 'Latency ≤', t.max_latency_ms, 'ms')}
       <label class="f"><span>Latency measured at</span><select data-k="latency_percentile" data-testid="ts-ed-latency_percentile">${[50, 95, 99, 100].map(x => `<option value="${x}" ${t.latency_percentile === x ? 'selected' : ''}>${x === 100 ? 'the slowest packet' : 'p' + x}</option>`).join('')}</select></label>
-      ${num_('max_jitter_ms', 'Jitter ≤', t.max_jitter_ms, 'ms')}${num_('min_throughput_mbps', 'Carries at least', t.min_throughput_mbps, 'Mb/s')}</div>`;
+      ${num_('max_jitter_ms', 'Jitter ≤', t.max_jitter_ms, 'ms')}${num_('min_throughput_mbps', 'Carries at least', t.min_throughput_mbps, 'Mb/s')}
+      <label class="f"><span>Latency is</span><select data-k="latency_basis" data-testid="ts-ed-latency_basis">${[['one_way', 'one way (synced clocks)'], ['half_rtt', 'one-way est. (RTT/2)']].map(([v, l]) => `<option value="${v}" ${(t.latency_basis || 'one_way') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+      ${num_('min_availability_pct', 'Available at least', t.min_availability_pct, '%')}${num_('max_outage_ms', 'Longest outage ≤', t.max_outage_ms, 'ms')}</div>`;
   const pr = sheetBox(s.name, html, [{ id: 'rm', label: 'Remove' }, { id: 'ok', label: 'Done', cls: 'primary' }], 'ts-edit-sheet');
   const upd = el => {
     const k = el.dataset.k, v = el.value;
     if (k === 'name') s.name = v.trim() || s.name;
     else if (k === 'rate') { const n = Number(v); if (n > 0) s.rate = { [u]: n }; }
     else if (k === 'size') { const n = Number(v); if (n >= 24 && n <= 9000) s.size.size = Math.round(n); }
-    else { if (!s.target) s.target = { ...t }; s.target[k] = k === 'latency_percentile' ? Number(v) : v === '' ? null : Number(v); s.target.example = false; }
+    else { if (!s.target) s.target = { ...t }; s.target[k] = k === 'latency_basis' ? v : k === 'latency_percentile' ? Number(v) : v === '' ? null : Number(v); s.target.example = false; }
   };
   $$('#modal [data-k]').forEach(el => { el.oninput = () => upd(el); el.onchange = () => upd(el); });
   const r = await pr;

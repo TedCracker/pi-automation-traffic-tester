@@ -7,9 +7,8 @@ import time
 
 import pytest
 
-from mbfix import Chan, Socat, run_pair, wait_for
-from traffic_tester.mbemu import Emulator, Settings, get_codec
-from traffic_tester.mbemu.engine import default_pair
+from mbfix import Chan, Socat, monotonic, run_pair, sleep, wait_for
+from traffic_tester.mbemu import get_codec
 from traffic_tester.mbemu.links import MBSerialLink, TcpLink, UdpLink
 
 BAUDS = [2400, 4800, 9600, 19200, 38400, 115200]
@@ -29,16 +28,17 @@ import json, sys, time
 sys.path.insert(0, %(root)r); sys.path.insert(0, %(tests)r)
 from mbfix import Socat
 from mbemu_worker import soak
-print(json.dumps(soak(int(sys.argv[1]), float(sys.argv[2]))))
+print(json.dumps(soak(int(sys.argv[1]), float(sys.argv[2]), sys.argv[3] == "sim")))
 """
 
 
-def _run_baud_in_its_own_process(baud, seconds=None):
+def _run_baud_in_its_own_process(baud, seconds=None, clock="wall"):
     import subprocess, sys, json
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     code = WORKER % {"root": root, "tests": os.path.join(root, "tests")}
     seconds = seconds or SOAK_S
-    r = subprocess.run([sys.executable, "-c", code, str(baud), str(seconds)], capture_output=True, text=True, timeout=seconds + 60)
+    r = subprocess.run([sys.executable, "-c", code, str(baud), str(seconds), clock], capture_output=True, text=True,
+                       timeout=seconds + 180)
     assert r.returncode == 0, r.stderr[-2000:]
     return json.loads(r.stdout.strip().splitlines()[-1])
 
@@ -54,9 +54,9 @@ def _check_baud(r, b):
 
 @pytest.mark.parametrize("baud", BAUDS)
 def test_every_baud_both_ways_over_a_pty_pair_short(baud):
-    """Quick version for every run: 10 s per baud, one at a time (the host must be quiet: a Python process on a loaded machine stalls for a few ms now
-    and then, which a relay-grade timing check rightly sees as a late message)."""
-    r = _run_baud_in_its_own_process(baud, 10.0)
+    """Quick version for every run: 10 simulated seconds per baud over the real pty serial path (mbsim: same checks whatever else the PC is doing).
+    Whether THIS host keeps up with the baud rate on the wall clock is what the full soak below checks (MB_SOAK=1, on a quiet machine)."""
+    r = _run_baud_in_its_own_process(baud, 10.0, "sim")
     _check_baud(r, baud)
 
 
@@ -91,7 +91,7 @@ def test_exact_counts_after_injected_corruption_and_a_cut():
 
     def cut(a, b):
         a.set_impairment({"break_link": True})
-        time.sleep(0.3)
+        sleep(0.3)
         a.set_impairment({"break_link": False})
     try:
         ea, eb = run_pair(chan, 4.0, links=(la, lb), b={"rok_n": 2}, script=[(0.8, corrupt5), (2.0, cut)])
@@ -117,7 +117,7 @@ def test_udp_serial_over_ip_both_ways_with_a_cut_and_the_echo():
         wait_for(lambda: b.rx.state[2] == 1)
         a.set_impairment({"break_link": True})
         b.set_impairment({"break_link": True})
-        time.sleep(0.5)
+        sleep(0.5)
         a.set_impairment({"break_link": False})
         b.set_impairment({"break_link": False})
     ea, eb = run_pair(chan, 4.0, links=(la, lb), script=[(0.6, cut)])
@@ -134,7 +134,7 @@ def test_tcp_serial_over_ip_both_ways_with_reconnect():
     def drop(a, b):
         wait_for(lambda: a.ch.rok == 1 and b.ch.rok == 1)
         la._drop()                                       # the TCP session is cut; A reconnects by itself (generation bumps -> framer reset)
-        la.last_attempt = time.monotonic() + 0.3         # ... after a pause of ~0.5 s
+        la.last_attempt = monotonic() + 0.3         # ... after a pause of ~0.5 s
     ea, eb = run_pair(chan, 5.0, links=(la, lb), script=[(1.0, drop)])
     assert la.sessions >= 2 and ea.ch.rok == 1 and eb.ch.rok == 1
     assert ea.ch.rok_drops >= 1 and eb.ch.rok_drops >= 1

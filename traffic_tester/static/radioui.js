@@ -11,7 +11,7 @@ let usageCache = { key: '', data: null };
 export const usageKey = p => `${(p.serial || {}).baud}|${p.interval_ms}|${(p.radio || {}).serial_mode || ''}`;
 export async function loadUsage(p) {
   const key = usageKey(p); if (usageCache.key === key && usageCache.data) return usageCache.data;
-  const q = new URLSearchParams({ baud: (p.serial || {}).baud || 19200, interval_ms: Number.isFinite(p.interval_ms) ? p.interval_ms : 10, serial_mode: (p.radio || {}).serial_mode || '' });
+  const q = new URLSearchParams({ baud: (p.serial || {}).baud || 38400, interval_ms: Number.isFinite(p.interval_ms) ? p.interval_ms : 10, serial_mode: (p.radio || {}).serial_mode || '' });
   const d = await api('/radio/usage?' + q); usageCache = { key, data: d }; return d;
 }
 export const usageBlock = (u, p) => {
@@ -26,7 +26,7 @@ export const usageBlock = (u, p) => {
 // `field` and `select` are the form helpers of custom.js, passed in so this file does not import the form code.
 export function radioFormHtml(c, field, select, errEl) {
   const p = c.p; if (p.transport !== 'serial') return '';
-  const trip = p.mode === 'mirrored' && (p.mirrored || {}).codec === 'trip', baud = (p.serial || {}).baud || 19200, ch = 10000 / baud;
+  const trip = p.mode === 'mirrored' && (p.mirrored || {}).codec === 'trip', baud = (p.serial || {}).baud || 38400, ch = 10000 / baud;
   const advice = trip ? `<p class="muted" data-testid="nt-radio-advice">Set each radio to send <b>one message per packet</b>: character timeout about 2 character times (≈ ${f2(2 * ch)} ms at ${baud} baud) and packet size = the frame (19 bytes). The Pi does not change the radio: type what you set, so every result records it.</p>` : '';
   const body = `<div class="grid g3">${field(c, 'radio.char_timeout_ms', 'Character timeout (ms)', { hint: 'How long the radio waits after the last serial character before it sends the packet.' })}
     ${field(c, 'radio.max_packet_bytes', 'Packet size (bytes)', { hint: 'The most serial bytes it puts in one packet.' })}

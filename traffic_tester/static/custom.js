@@ -34,9 +34,9 @@ function uiFrom(p) {
   const s = p.duration_s, unit = s % 3600 === 0 ? 'hours' : s % 60 === 0 ? 'minutes' : 'seconds';
   return { rate: p.interval_ms, rateUnit: 'ms', len: s / UNIT_S[unit], lenUnit: unit, gaps: (p.idle_gaps_s || []).join(', '), port: '' };
 }
-// Default speed of a serial test: 19200 for the plain trip test, 38400 for Mirrored Bits mode (real Pis: p50 bit transfer 2.7 ms vs 5.7 ms at 9600, docs/e2e-real-pis-serial.md).
+// Default speed of a serial test: 38400, plain trip test and Mirrored Bits mode alike (real Pis: p50 bit transfer 2.7 ms vs 5.7 ms at 9600, docs/e2e-real-pis-serial.md).
 // Only a draft whose speed nobody has set yet (c.baudSet) follows the mode: saved tests, presets and a speed the user picked keep theirs.
-export const MB_SERIAL_BAUD = 38400, SERIAL_BAUD = 19200;
+export const MB_SERIAL_BAUD = 38400, SERIAL_BAUD = 38400;
 function followModeBaud(c) {
   const p = c.p;
   if (c.baudSet || p.transport !== 'serial' || ![SERIAL_BAUD, MB_SERIAL_BAUD].includes(p.serial.baud)) return;
@@ -245,7 +245,7 @@ function linkFields(c) {
     const cur = p.serial.port, known = cur === 'auto' || ports.some(x => x.path === cur);
     const bauds = [...new Set([9600, 19200, 38400, 57600, 115200, p.serial.baud].filter(Number.isFinite))].sort((a, b) => a - b);
     return `<div class="grid g2">
-      <label class="f">${lbl('Serial port', 'Auto picks the first USB-serial adapter.')}<select data-k="serial.port" data-t="str"><option value="auto" ${cur === 'auto' ? 'selected' : ''}>Auto-detect (recommended)</option>${ports.map(x => `<option value="${esc(x.path)}" ${cur === x.path ? 'selected' : ''}>${esc(x.label)} — ${esc(x.path)}</option>`).join('')}${known ? '' : `<option value="${esc(cur)}" selected>${esc(cur)}</option>`}</select></label>
+      <label class="f">${lbl('Serial port', 'Automatic finds the USB-serial adapter at the start of each run. With several, the one used last.')}<select data-k="serial.port" data-t="str"><option value="auto" ${cur === 'auto' ? 'selected' : ''}>Automatic — the USB-serial adapter plugged in</option>${ports.map(x => `<option value="${esc(x.path)}" ${cur === x.path ? 'selected' : ''}>${esc(x.label)} — ${esc(x.path)}</option>`).join('')}${known ? '' : `<option value="${esc(cur)}" selected>${esc(cur)}</option>`}</select></label>
       <label class="f">${lbl('Or type a port path')}<input data-k="ui.port" data-t="str" placeholder="/dev/ttyUSB0" autocomplete="off" value="${esc(c.ui.port)}">${errEl('ui.port')}</label>
       <label class="f">${lbl('Speed (baud)', 'baud')}<input data-k="serial.baud" data-t="num" type="number" inputmode="numeric" list="cBauds" value="${Number.isFinite(p.serial.baud) ? p.serial.baud : ''}"><datalist id="cBauds">${bauds.map(b => `<option value="${b}">`).join('')}</datalist>${errEl('serial.baud')}</label></div>
       <details style="margin-top:10px"><summary>More serial settings</summary><div class="grid g3" style="margin-top:10px">

@@ -142,7 +142,7 @@ export function endsOf(p) {
 export function describeProfile(p, port) {
   const t = p.transport, dir = p.direction || 'round_trip';
   const [from, to0] = endsOf(p), to = to0 || (t === 'udp' || t === 'tcp' ? '(address needed)' : 'the other end');
-  const where = t === 'serial' ? `serial port ${port || p.serial.port} at ${p.serial.baud} baud`
+  const where = t === 'serial' ? `serial port ${(x => x === 'auto' ? '(the USB-serial adapter plugged in)' : x)(port || p.serial.port)} at ${p.serial.baud} baud`
     : t === 'udp' || t === 'tcp' ? `${t.toUpperCase()} port ${p.net.port}`
       : t === 'goose_l2' ? `Layer-2 GOOSE on ${p.goose.interface}` : `Layer-3 multicast GOOSE on ${p.goose.interface}`;
   if (p.mode === 'mirrored') {

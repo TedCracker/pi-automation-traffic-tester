@@ -1,5 +1,5 @@
 import { $, $$, esc, api, toast, tip, ms, num, pct, dur, confirmBox, sheetBox, stateBar, setStateBar } from './ui.js';
-import { S, onLive, resetLive, loadLegs } from './state.js';
+import { S, onLive, resetLive, loadLegs, serialWords } from './state.js';
 import { renderMonitor } from './monitor.js';
 import { mountMB } from './mblive.js';
 import { barHtml, bindBar, setRefreshTarget } from './refresh.js';
@@ -17,14 +17,14 @@ export function renderRun(root, nav) {
   if (!L.running && !L.done) { root.innerHTML = `${barHtml()}<div class="card empty"><h2>No test is running</h2><p>Load a test on Tests and press Start.</p><div class="row" style="justify-content:center"><a class="btn primary" href="#tests">Go to Tests</a></div></div>`; bindBar(root); return; }
   // One live screen: verdict / progress, the key numbers, then the link diagram, delay chart and message bits (the former Monitor tab).
   root.innerHTML = `${barHtml()}<div id="runBanner"></div><div id="lampLine" data-testid="run-lamp"></div>
-    <div class="card runhead"><div class="row sp"><div><b id="phaseTxt">Starting…</b><div class="muted" id="timeTxt"></div></div><div class="row" id="runActs"></div></div></div>
+    <div class="card runhead"><div class="row sp"><div><b id="phaseTxt">Starting…</b><div class="muted" id="timeTxt"></div><div class="muted mono" id="portTxt" data-testid="run-serial-port"></div></div><div class="row" id="runActs"></div></div></div>
     <div id="sinceSw"></div><div class="tiles t5" id="stats"></div>
     <div id="monHost"></div>`;
   bindBar(root);
   renderMonitor($('#monHost'), { mirrored: isMb() });
   off = onLive(e => { if (['state', 'legstate', 'done', '_batch', 'mark', 'lamp'].includes(e.ev)) update(); });
   update();
-  loadLegs().then(() => { if ($('#runBanner')) { update(); drawNames(); } }).catch(() => { });      // who sends and who answers, by name (from the stored run rows)
+  loadLegs().then(() => { if ($('#runBanner')) { update(); drawNames(); drawPorts(); } }).catch(() => { });      // who sends and who answers, by name (from the stored run rows)
 }
 
 // Setup -> Demo, no cable: the Mirrored Bits self-test (two emulators inside this Pi, joined by an in-process wire).
@@ -35,6 +35,9 @@ export function renderDemo(root) {
   $('#mbSelf', root).onclick = async () => { try { await api('/mb/selftest', { method: 'POST', body: { duration_s: 600, baud: 38400 } }); showMb(); } catch (e) { toast(e.message, true, 7000); } };
   api('/mb/live').then(d => { if (d && d.running_any && !mbOff) showMb(); }).catch(() => { });      // a self-test (or the answering side) is already running here: show it
 }
+
+// A serial test: which port each end really opened ("automatic" is resolved when the run starts).
+function drawPorts() { const e = $('#portTxt'), l = S.live.legs && S.live.legs[0]; if (e) e.textContent = l ? serialWords(l.serial, l.tester, l.reflector) : ''; }
 
 // The names on the link diagram: the first direction's sender on the left, its reflector on the right.
 function drawNames() {

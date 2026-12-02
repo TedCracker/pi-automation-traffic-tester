@@ -21,6 +21,7 @@ from starlette.middleware.gzip import GZipMiddleware
 
 from . import __version__, changelog, engine, factory, mbrun, plan as PL, orchestrate as OR, profiles as P, system
 from . import clock as CK, peers as PE
+from . import baseline as BL
 from . import compare as CMP
 from . import radio as RADIO, repeats as RPT
 from .netcfg import api as netapi, watchdog as netwd
@@ -52,6 +53,7 @@ class AppState:
         # `role` (A / B) is only read once, to carry an install made before there were no roles over to the new setup (see migrate_roles)
         self.data_dir = data_dir
         self.store = Store(data_dir)
+        factory.use_store(self.store)                # "auto" serial port: remembers the adapter used last
         self.fresh_install = self.store.get_setting("pi_id") is None and not self.store.list_runs() and self.store.get_setting("password_hash") is None \
             and self.store.get_setting("responder_cfg") is None
         self.port = int(os.environ.get("TT_PORT", "8080"))
@@ -67,6 +69,7 @@ class AppState:
         self.services = OR.Services(self.me, self.peers, self.reflectors, self.claims)
         self.runs = RunManager(self.store, None, self.gen_node, self.services)
         self.repeats = RPT.RepeatManager(self.store, lambda prof: self.runs.start(prof, None, controller="schedule"), lambda: self.runs.busy() or self.gen_node.busy())
+        self.baseline = BL.BaselineRunner(self.runs, self.store)
         self.migrated = migrate_roles(self, role)
         self.tokens: set = set()
         self.secret = secrets.token_bytes(16)
@@ -91,7 +94,8 @@ class AppState:
         n = self.gen_node
         if not n.busy() or self.runs.busy():
             return False
-        if time.monotonic() - self.gen_touched < self.GEN_ORPHAN_S or (n.senders and not n.senders_done()):
+        window = self.GEN_ORPHAN_S if n.planned_s < 3600 else 3600.0           # a soak must survive a long link outage between the two Pis
+        if time.monotonic() - self.gen_touched < window or (n.senders and not n.senders_done()):
             return False
         logging.getLogger("tt").warning("Generator: the controlling Pi has not asked for %.0f s; stopping the test it left behind.", time.monotonic() - self.gen_touched)
         try:
@@ -197,6 +201,7 @@ def create_app(data_dir: str, role: Optional[str] = None) -> FastAPI:
         if getattr(st, "fb_redirect", None):
             st.fb_redirect.shutdown()
         st.repeats.shutdown()
+        st.baseline.stop()
         st.runs.stop()
         st.runs.wait(5)
         try:
@@ -650,7 +655,38 @@ def create_app(data_dir: str, role: Optional[str] = None) -> FastAPI:
         if job:
             for i in st.runs.run_ids() or [rid]:
                 st.store.set_job(i, job)
-        return {"run_id": rid, "run_ids": st.runs.run_ids()}
+        leg0 = st.runs.legs[0] if st.runs.legs else None
+        return {"run_id": rid, "run_ids": st.runs.run_ids(), "serial": ((leg0.info or {}).get("serial") or {}) if leg0 else {}}
+
+    # ------------------------------------------------------------ the "Ethernet + serial baseline" test set
+    @app.get("/api/baseline")
+    def baseline_state():
+        return st.baseline.state()
+
+    @app.post("/api/baseline/start")
+    def baseline_start(body: dict = Body(...)):
+        try:
+            return st.baseline.start(str(body.get("pi") or ""), str(body.get("iface") or "auto"), controller=str(body.get("controller") or "")[:60])
+        except (Busy, BL.Busy) as e:
+            raise HTTPException(409, str(e))
+        except (factory.ConfigError, ValueError) as e:          # a PlanError is a ConfigError
+            raise HTTPException(422, str(e))
+        except OSError as e:
+            raise HTTPException(422, f"Could not open the port: {e}")
+
+    @app.post("/api/baseline/stop")
+    def baseline_stop(request: Request):
+        st.baseline.stop(by=(request.client.host if request.client else "") or "unknown")
+        return {"ok": True}
+
+    @app.post("/api/baseline/save")
+    def baseline_save():
+        try:
+            return st.baseline.save()
+        except BL.Busy as e:
+            raise HTTPException(409, str(e))
+        except ValueError as e:
+            raise HTTPException(422, str(e))
 
     # ------------------------------------------------------------ radio facts + scheduled repeats
     @app.get("/api/radio/usage")

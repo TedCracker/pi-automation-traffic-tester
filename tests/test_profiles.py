@@ -9,7 +9,7 @@ def test_builtins_valid_and_marked():
     names = [p["name"] for p in ps]
     assert "DER trip test" in names and "GOOSE trip test - L2" in names and "GOOSE trip test - L3 multicast" in names
     der = ps[names.index("DER trip test")]
-    assert der["builtin"] and der["transport"] == "serial" and der["serial"]["baud"] == 19200
+    assert der["builtin"] and der["transport"] == "serial" and der["serial"]["baud"] == 38400
     assert der["threshold_ms"] == 60 and der["rule"]["percentile"] == 99 and der["idle_gaps_s"] == [5, 30, 120]
 
 
@@ -81,12 +81,12 @@ def test_sessions_runs_clear_and_interrupted_recovery():
 
 
 def test_mirrored_bits_serial_default_is_38400():
-    """Alex 2026-11-15: 38400 is the default for Mirrored Bits over serial (real Pis, docs/e2e-real-pis-serial.md); plain serial tests stay at 19200,
+    """Alex 2026-11-15: 38400 is the default for Mirrored Bits over serial (real Pis, docs/e2e-real-pis-serial.md); plain serial tests are 38400 too since 2026-12-02,
     and Mirrored Bits over UDP / TCP keeps its own rate."""
     from traffic_tester.mbemu.status import Settings
     ps = {p["name"]: p for p in P.builtin_presets()}
     mb = ps["DER trip — Mirrored Bits mode"]
     assert mb["mode"] == "mirrored" and mb["serial"]["baud"] == 38400
-    assert ps["DER trip test"]["serial"]["baud"] == 19200 and ps["Overnight soak"]["serial"]["baud"] == 19200
-    assert P.Profile(name="x").serial.baud == 19200 and P.Mirrored().rate_baud == 19200
+    assert ps["DER trip test"]["serial"]["baud"] == 38400 and ps["Overnight soak"]["serial"]["baud"] == 38400
+    assert P.Profile(name="x").serial.baud == 38400 and P.Mirrored().rate_baud == 19200
     assert Settings().baud == 38400

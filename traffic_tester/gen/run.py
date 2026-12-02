@@ -9,6 +9,7 @@ from typing import Callable, Dict, List, Optional
 
 from .. import orchestrate as OR, plan as PL, system
 from ..peers import PeerAuthError, PeerClient, PeerError
+from . import avail as A
 from . import node as G
 from . import proto as P
 
@@ -30,6 +31,8 @@ def api_host(peer_api: str) -> str:
 
 class RemoteNode:
     """Another Pi's generator node, over its normal web API (logs in with that Pi's password when it asks)."""
+
+    live_timeout = 15.0
 
     def __init__(self, base: str = "", password: str = "", client: Optional[PeerClient] = None, label: str = ""):
         if client is None:
@@ -60,7 +63,7 @@ class RemoteNode:
         self._call("POST", "/api/gen/node/tx/start", {"streams": streams, "interface": iface, "start_in_s": start_in_s})
 
     def live(self, since: int) -> dict:
-        return self._call("GET", f"/api/gen/node/live?since={since}")
+        return self._call("GET", f"/api/gen/node/live?since={since}", timeout=self.live_timeout)
 
     def set_stream(self, sid: int, on: bool) -> None:
         self._call("POST", "/api/gen/node/stream", {"id": sid, "on": on}, timeout=10)
@@ -131,6 +134,7 @@ class GeneratorRun:
         self._cleared_s: Optional[float] = None
         self._st_last: Dict[int, dict] = {}                # per stream: newest delay and jitter seen
         self._st_prev: Dict[int, dict] = {}                # per stream: cumulative bytes at the last reading (for rates)
+        self._outage_last: Dict[int, dict] = {}            # per stream: outage count and longest so far, as the receiver last told
         # Throughput in steps (docs/SPEC.md 13.9)
         self.steps_cfg: dict = self.cfg.get("steps") or {}
         self.stepping = bool(self.steps_cfg.get("enabled"))
@@ -249,6 +253,8 @@ class GeneratorRun:
             if s["packets"]:
                 r["duration_s"] = None
             r["dst_port"] = s["dst_port"] or 20600 + i
+            r["avail"] = {k: v for k, v in (cfg.get("avail") or {}).items() if k != "failover"}
+            r["row_s"] = A.row_seconds(r["duration_s"])
             peer_if = b.status["interfaces"].get(b.iface or "", {}) if b.status.get("interfaces") else {}
             if s["type"] in ("udp", "tcp", "ip"):
                 r["dst_ip"] = self._data_ip(a, b, ctx)
@@ -502,7 +508,7 @@ class GeneratorRun:
                     pass
             time.sleep(1.2)                                 # let in-flight packets arrive
             for n in sorted(self.nodes.values(), key=lambda n: n.is_self):
-                results[n.key] = n.handle.stop()             # other Pis stop their senders, then their receivers; this Pi last
+                results[n.key] = self._stop_node(n)          # other Pis stop their senders, then their receivers; this Pi last
                 if self.stop_evt.is_set() and not n.is_self:
                     time.sleep(0.1)
             started = []                                    # every Pi is stopped: nothing left for the clean-up below
@@ -524,8 +530,22 @@ class GeneratorRun:
         self.emit({"ev": "done", "status": self.status, "error": self.error, "summary": summary if "verdict" in summary else None})
         return summary
 
+    def _stop_node(self, n: "_N") -> dict:
+        """A failover test may end while the link is still coming back: keep asking the other Pi for its numbers for a while."""
+        tries = 10 if (not n.is_self and (self.cfg.get("avail") or {}).get("failover")) else 1
+        for k in range(tries):
+            try:
+                return n.handle.stop()
+            except RemoteError:
+                if k == tries - 1:
+                    raise
+                time.sleep(3.0)
+
     def _monitor(self, t0: float, valid_lat: bool = True) -> None:
         misses = {n.key: 0 for n in self.nodes.values()}
+        for n in self.nodes.values():                 # a status call must not hang the live screen while the link under test is down
+            if isinstance(n.handle, RemoteNode):
+                n.handle.live_timeout = 3.0
         while not self.stop_evt.is_set():
             time.sleep(0.5)
             now = time.monotonic() - t0
@@ -541,7 +561,7 @@ class GeneratorRun:
                     misses[n.key] += 1                         # a short outage of the link is part of the test; a Pi that stays away is not
                     if misses[n.key] >= (60 if self.until_stopped else self.LOST_POLLS) and (self.until_stopped or now > self.total_s + self.LOST_GRACE_S):
                         raise G.GenError(f"Lost contact with {n.label} during the test.")
-                    lives[n.key] = {"rows": [], "n_rows": n.since, "done": False, "tx": {}, "rx": {}, "errors": []}
+                    lives[n.key] = {"rows": [], "n_rows": n.since, "done": False, "tx": {}, "rx": {}, "errors": [], "missed": True}
                 n.since = lives[n.key]["n_rows"]
             errs = [e for lv in lives.values() for e in lv.get("errors", [])]
             if errs:
@@ -589,8 +609,10 @@ class GeneratorRun:
         for lv in lives.values():                              # newest delay and jitter per stream (a Pi that sent no new second keeps the last one)
             for row in lv.get("rows", [])[-8 * max(1, len(self.streams)):]:
                 if row["dir"] == "rx" and row.get("lat_avg_us") is not None and row["stream"] in cur:
-                    self._st_last[row["stream"]] = {"lat_ms": round(row["lat_avg_us"] / 1000.0, 3) if valid_lat else None,
-                                                    "jit_ms": round((row.get("jitter_us") or 0) / 1000.0, 3)}
+                    self._st_last.setdefault(row["stream"], {}).update(lat_ms=round(row["lat_avg_us"] / 1000.0, 3) if valid_lat else None,
+                                                                      jit_ms=round((row.get("jitter_us") or 0) / 1000.0, 3))
+                elif row["dir"] == "tx" and row.get("rtt_avg_us") is not None and row["stream"] in cur:
+                    self._st_last.setdefault(row["stream"], {})["rtt_ms"] = round(row["rtt_avg_us"] / 1000.0, 3)
         if not self._base:
             self._base = {sid: {k: 0 for k in c} for sid, c in cur.items()}
         if self._clear_req:
@@ -605,13 +627,38 @@ class GeneratorRun:
             prev = self._st_prev.get(sid, {"tx_bytes": 0, "rx_bytes": 0})
             on = self.stream_on.get(sid, True)
             sl = self._st_last.get(sid, {}) if on else {}
-            out.append({"i": sid, "on": on, **d, "tx_mbps": round(max(0, c["tx_bytes"] - prev["tx_bytes"]) * 8 / dt / 1e6, 3),
-                        "rx_mbps": round(max(0, c["rx_bytes"] - prev["rx_bytes"]) * 8 / dt / 1e6, 3), "lat_ms": sl.get("lat_ms"), "jit_ms": sl.get("jit_ms")})
+            down = self._link_down(sid, lives, now) if on else None
+            rxl = (lives.get(next(r for r in self.streams if r["id"] == sid)["_dst"]) or {}).get("rx", {}).get(str(sid)) or {}
+            if "outages" in rxl:
+                self._outage_last[sid] = {k: rxl[k] for k in ("outages", "max_outage_ms", "outage_ms")}
+            out.append({"i": sid, "on": on, "down_s": down, **self._outage_last.get(sid, {}), **d, "tx_mbps": round(max(0, c["tx_bytes"] - prev["tx_bytes"]) * 8 / dt / 1e6, 3),
+                        "rx_mbps": round(max(0, c["rx_bytes"] - prev["rx_bytes"]) * 8 / dt / 1e6, 3), "lat_ms": sl.get("lat_ms"), "jit_ms": sl.get("jit_ms"), "rtt_ms": sl.get("rtt_ms")})
             self._st_prev[sid] = {"tx_bytes": c["tx_bytes"], "rx_bytes": c["rx_bytes"]}
             for k in tot:
                 tot[k] += d[k]
         return {"streams_now": out, "sum": {**tot, "tx_mbps": round(sum(x["tx_mbps"] for x in out), 3), "rx_mbps": round(sum(x["rx_mbps"] for x in out), 3),
-                "loss_pct": round(100.0 * tot["lost"] / tot["tx_pkts"], 3) if tot["tx_pkts"] else 0.0}, "cleared_s": self._cleared_s}
+                "loss_pct": round(100.0 * tot["lost"] / tot["tx_pkts"], 3) if tot["tx_pkts"] else 0.0}, "cleared_s": self._cleared_s,
+                "link_down_s": max([x["down_s"] for x in out if x["down_s"] is not None], default=None)}
+
+    def _link_down(self, sid: int, lives: Dict[str, dict], now: float) -> Optional[float]:
+        """Seconds this stream has been silent right now (None = it is arriving, or it is not sending). The receiver knows best; when it cannot be
+        asked (the link under test also carries the control calls) the sender's unanswered echo probes tell."""
+        r = next(x for x in self.streams if x["id"] == sid)
+        end = (r.get("start_offset_s") or 0) + r["duration_s"] if r.get("duration_s") else None
+        if (end is not None and now > end) or now < (r.get("start_offset_s") or 0) + 1.5:
+            return None
+        src, dst = lives.get(r["_src"]) or {}, lives.get(r["_dst"]) or {}
+        if src.get("done"):
+            return None
+        tx = src.get("tx", {}).get(str(sid)) or {}
+        if dst.get("missed"):
+            return tx.get("echo_silent_s")
+        rx = dst.get("rx", {}).get(str(sid))
+        if rx is None:
+            return None
+        if not rx.get("pkts"):
+            return round(now, 1) if tx.get("pkts") and now > 3 else None
+        return rx.get("down_s")
 
     # ------------------------------------------------------------ results
     def _summarize(self, results: Dict[str, dict], clocks: dict) -> dict:
@@ -652,7 +699,13 @@ class GeneratorRun:
                 warn.append(f"Frames larger than {P.STD_MTU_FRAME} bytes need an MTU above 1500; on a standard link they are fragmented or dropped.")
             if tx_res["err"]:
                 warn.append(f"{tx_res['err']} packets could not be sent (send buffer full).")
+            if tx_res.get("unsent"):
+                warn.append(f"{tx_res['unsent']} packets could not leave {names[r0['_src']]} (its network port was down, there was no route, or the far end refused them): they count as lost.")
+            extra = {}
+            if not self.stepping:
+                extra = A.stream_report(tx_res, rx_res, G.stream_threshold_s(r0), float((cfg.get("avail") or {}).get("ses_loss_pct", 30))) or {}
             streams.append({
+                **extra,
                 "id": r0["id"], "name": s["name"], "type": s["type"], "direction": s["direction"], "src": names[r0["_src"]], "dst": names[r0["_dst"]], "size": size_desc,
                 "tx": {"pkts": tx_res["pkts"], "bytes": tx_res["bytes"], "pps": tx_res["achieved_pps"], "mbps": _mbps(tx_res["bytes"], dur), "target_pps": tx_res["target_pps"], "err": tx_res["err"], "duration_s": dur},
                 "rx": {"pkts": rx_res["pkts"], "unique": rx_res["unique"], "bytes": rx_res["bytes"], "pps": round(rx_res["unique"] / max(dur, 1e-3), 1), "mbps": _mbps(rx_res["bytes"], dur), "dup": rx_res["dup"], "ooo": rx_res["ooo"]},
@@ -715,6 +768,9 @@ class GeneratorRun:
         for row in intervals:
             self.on_interval(row)
         other = next((n for n in self.nodes.values() if not n.is_self), None)
+        av = availability_totals(streams)
+        if av:
+            totals["avail"] = av
         summary = {"kind": "generator", "streams": streams, "pairs": pair_list, "totals": totals, "clocks": clocks, "nodes": [n.label for n in self.nodes.values()],
                    "peer": {"hardware": (other.status.get("hardware") if other else None), "clock": (other.status.get("clock") if other else None)},
                    "duration_s": round((self.sent_s if self.until_stopped else min(self.total_s, self.sent_s)) if (self.stop_evt.is_set() and self.sent_s is not None) else self.total_s, 1),   # a stopped test shows how long it really ran, not the planned length
@@ -898,6 +954,24 @@ def steps_verdict(summary: dict, rule: dict) -> dict:
     return {"pass": not reasons, "reasons": reasons}
 
 
+def half_rtt(x: dict, key: str) -> Optional[float]:
+    """One-way ESTIMATE of a stream: half the round trip of its echo probes."""
+    v = (x.get("rtt_ms") or {}).get(key)
+    return None if v is None else round(v / 2.0, 3)
+
+
+def availability_totals(streams: List[dict]) -> Optional[dict]:
+    """The worst of the streams (one link): lowest availability, most errored seconds, longest outage."""
+    av = [x["avail"] for x in streams if x.get("avail") and x["avail"]["availability_pct"] is not None]
+    if not av:
+        return None
+    out = [x["outages"] for x in streams if x.get("outages")]
+    return {"availability_pct": min(a["availability_pct"] for a in av), "es": max(a["es"] for a in av), "ses": max(a["ses"] for a in av),
+            "uas": max(a["uas"] for a in av), "longest_loss_pkts": max(a["longest_loss_pkts"] for a in av),
+            "outages": max((o["count"] for o in out), default=0), "max_outage_ms": max((o["max_ms"] for o in out), default=0.0),
+            "total_outage_ms": max((o["total_ms"] for o in out), default=0.0)}
+
+
 def verdict(summary: dict, rule: dict) -> dict:
     """Plain-sentence PASS/FAIL for a generator run."""
     reasons: List[str] = []
@@ -920,8 +994,15 @@ def verdict(summary: dict, rule: dict) -> dict:
     if mlat is not None:
         key = "max" if rule.get("latency_percentile") == 100 else f"p{rule.get('latency_percentile', 99)}"
         label = "the slowest packet" if key == "max" else f"{key[1:]} % of packets"
+        half = rule.get("latency_basis") == "half_rtt"
         for x in streams:
-            if x["lat_ms"] is None:
+            if half:
+                v = half_rtt(x, key)
+                if v is None:
+                    reasons.append(f"{x['name']}: the one-way estimate could not be checked because no round-trip probe came back (it needs UDP, IP or L2 with probes).")
+                elif v > mlat:
+                    reasons.append(f"{x['name']}: one-way estimate (round trip / 2), {label}: {v:g} ms - the limit is {mlat:g} ms.")
+            elif x["lat_ms"] is None:
                 c = summary["clocks"]
                 nn = c.get("nodes") or {}
                 offs = ", ".join(f"{v['name']} {v['offset_ms']}" for v in nn.values()) or f"this Pi {c.get('a_offset_ms')}, other Pi {c.get('b_offset_ms')}"
@@ -929,6 +1010,20 @@ def verdict(summary: dict, rule: dict) -> dict:
                 reasons.append(f"{x['name']}: delay could not be checked because the two Pis' clocks are not synced within {c['limit_ms']:g} ms ({offs}).{(' Also: ' + note) if note else ''}")
             elif x["lat_ms"][key] is not None and x["lat_ms"][key] > mlat:
                 reasons.append(f"{x['name']}: {label} arrived within {x['lat_ms'][key]:g} ms - the limit is {mlat:g} ms.")
+    ma, mo = rule.get("min_availability_pct"), rule.get("max_outage_ms")
+    for x in streams:
+        if ma is not None:
+            v = (x.get("avail") or {}).get("availability_pct")
+            if v is None:
+                reasons.append(f"{x['name']}: availability could not be checked (a Pi runs an older version, or nothing was sent).")
+            elif v < ma:
+                reasons.append(f"{x['name']}: availability was {v:g} % - at least {ma:g} % is required.")
+        if mo is not None:
+            o = x.get("outages")
+            if o is None:
+                reasons.append(f"{x['name']}: outages could not be checked (a Pi runs an older version).")
+            elif o["max_ms"] > mo:
+                reasons.append(f"{x['name']}: the longest outage was {o['max_ms']:g} ms - the limit (maximum recovery time) is {mo:g} ms.")
     mt = rule.get("min_throughput_mbps")
     if mt is not None and tot["rx_mbps"] < mt:
         reasons.append(f"Throughput was {tot['rx_mbps']:g} Mb/s - at least {mt:g} Mb/s is required.")

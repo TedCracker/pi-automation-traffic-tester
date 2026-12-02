@@ -125,9 +125,12 @@ def prepare_reflectors(svc: Services, legs: List[PL.Leg], owner: str) -> List[Tu
                 if n.is_self:
                     if svc.reflectors is None:
                         raise PL.PlanError("This Pi has no reflector service.")
-                    svc.reflectors.ensure(leg.reflect, owner)
+                    got = svc.reflectors.ensure(leg.reflect, owner)
                 else:
-                    svc.client(n).post("/api/peer/reflect/ensure", {"cfg": leg.reflect, "owner": owner}, timeout=10)
+                    got = svc.client(n).post("/api/peer/reflect/ensure", {"cfg": leg.reflect, "owner": owner}, timeout=10)
+                key_got = str((got or {}).get("key") or "") if isinstance(got, dict) else ""
+                if leg.reflect.get("transport") == "serial" and "serial:" in key_got:
+                    leg.far_serial = key_got.split("serial:", 1)[1].split("#")[0]
             except ReflectorBusy as e:
                 raise PL.PlanError(f"{n.label()}: {e}")
             except PeerAuthError as e:

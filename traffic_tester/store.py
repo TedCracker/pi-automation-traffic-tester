@@ -439,6 +439,10 @@ class Store:
                 (session_id, json.dumps(profile), role, profile["transport"], port, now(), group_id, json.dumps(leg) if leg else None))
         return cur.lastrowid
 
+    def set_leg(self, run_id: int, leg: dict) -> None:
+        with self.lock:
+            self.db.execute("UPDATE runs SET leg=? WHERE id=?", (json.dumps(leg), run_id))
+
     def set_group(self, run_id: int, group_id: int) -> None:
         with self.lock:
             self.db.execute("UPDATE runs SET group_id=? WHERE id=?", (group_id, run_id))

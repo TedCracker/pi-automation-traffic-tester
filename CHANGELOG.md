@@ -2,6 +2,16 @@
 
 One entry per version, newest first. The About page, "Check online" and the release notes are all built from this file.
 
+## 1.13.0 — 2026-12-02
+- **New Tests group "Fitness for purpose".** One tap tells whether a network meets a number an automation or protection engineer asks for: IEC 61850-5 transfer-time classes TT1 to TT6, IEEE 1646 latency classes (protection, SCADA, monitoring), and a utility transfer-trip ask (60 ms one-way estimate, loss, availability). Every limit is an example you can edit; the values were written from memory, so check them against the current edition. One-way delay is estimated as half the round trip, so no clock sync is needed. It does not show compliance with any standard.
+- **Availability on every traffic test:** errored, severely errored and unavailable seconds (ITU-T G.826 style), availability %, the longest run of lost packets, and every outage with its length. Shown on the result, in Compare and in the PDF report. New optional limits: minimum availability and longest outage.
+- **Failover / recovery time test:** pull a link or reboot a radio while it runs. The screen says "link down for X s", and the result lists each outage and judges the longest against your maximum recovery time. A run no longer stops with an error when this Pi's network port goes down mid-test.
+- **Soak tests over 24 hours and 7 days.** Runs longer than a day keep one chart point every 10 seconds.
+- Both Pis need this version for availability and outage figures.
+- **Serial port picks itself.** "Automatic — the USB-serial adapter plugged in" is the default for serial tests: each Pi finds its own adapter when the run starts (several adapters: the one used last). The Pi's built-in serial pins are no longer picked automatically: choose them by hand. The live view, result and report show the port used.
+- **Serial speed now defaults to 38400** for new serial tests and the built-in DER trip, Overnight soak and Back-to-back baseline tests (was 19200 / 19200 / 115200). Your saved tests keep their speed. If a radio's serial port is set to 19200, pick 19200 on the test or change the radio. The Orbit transfer-trip test stays at 19200.
+- **New "Ethernet + serial baseline" set** (Tests → Link basics): with two Pis joined directly, one tap runs serial back-to-back, a small-message UDP stream and a throughput step test, then **Save as baseline** so later network runs are compared with it.
+
 ## 1.12.3 — 2026-11-19
 - **Mirrored Bits tests now default to the Timed message format.** New Mirrored Bits tests and the built-in "DER trip — Mirrored Bits mode" send numbered, time-stamped messages: the round trip of every message (about 12,000 numbers a minute instead of about 200), and lost, out-of-order and corrupted messages are counted separately (it found the cell link reordering messages in one direction). The 60 ms limit is held against half the round trip, labelled as an estimate (a true one-way time needs GPS time).
 - **A clear two-option choice in the test settings:** "Timed (recommended)" or "Real Mirrored Bits load" (nonstop like a relay channel: shows whether the channel stays up, ROK / RBAD / CBAD). Tests you saved earlier keep the format they had. The result, the Results page and the PDF report say which format was used.

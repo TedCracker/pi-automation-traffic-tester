@@ -601,3 +601,11 @@ div.st3b{padding:8px 10px}
 /* A test-set page: its ▶ Run test sits in the same always-visible place as a test page's bar (above the transport bar on a phone, bottom of the screen on a desktop). */
 .tsp > .tb-src[data-nt=start]{position:sticky;bottom:calc(var(--navh,0px) + var(--tbh,0px) + 8px);z-index:20;margin:14px 0 0 auto;box-shadow:var(--shadow);min-width:160px}
 @media (max-width:820px){.tsp > .tb-src[data-nt=start]{width:100%}}
+
+/* Ethernet + serial baseline set: its card in the Tests list and the part list on its page */
+.blcard{display:flex;flex-direction:column;gap:6px;margin:0}
+.blcard h3{margin:0;font-size:.95rem}
+.blcard .muted{font-size:.82rem;margin:0}
+.blcard .acts{margin-top:auto}
+.blparts{list-style:none;margin:0 0 12px;padding:0}
+.blparts li{border-top:1px solid var(--line);padding:8px 0}

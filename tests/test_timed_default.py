@@ -6,6 +6,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.dirname(__file__))
+import mbsim
 from traffic_tester import profiles as P
 from traffic_tester.mbemu import engine as E
 from traffic_tester.store import Store
@@ -92,7 +93,7 @@ def test_timed_verdict_holds_the_one_way_limit_against_half_the_round_trip():
 
 
 def test_timed_summary_labels_the_estimate_and_counts_lost_ooo_and_crc_separately():
-    r = E.selftest(duration_s=3, a={"codec": "trip", "baud": 38400, "trip_every_s": 0.5}, b={"codec": "trip", "baud": 38400})
+    r = mbsim.selftest(duration_s=3, a={"codec": "trip", "baud": 38400, "trip_every_s": 0.5}, b={"codec": "trip", "baud": 38400})
     ea = r["a"]
     s = ea.summary(threshold_ms=60.0, percentile=99, max_loss_pct=0.1, max_down_pct=0.1, limit_basis="one_way_est")
     m = s["mirrored"]
@@ -107,7 +108,7 @@ def test_timed_summary_labels_the_estimate_and_counts_lost_ooo_and_crc_separatel
 
 
 def test_sim_summary_is_unchanged_and_has_no_limit_basis():
-    r = E.selftest(duration_s=2, a={"codec": "sim", "baud": 38400, "trip_every_s": 0.5}, b={"codec": "sim", "baud": 38400})
+    r = mbsim.selftest(duration_s=2, a={"codec": "sim", "baud": 38400, "trip_every_s": 0.5}, b={"codec": "sim", "baud": 38400})
     m = r["summary"]["mirrored"]
     assert not m["frame_mode"] and m["limit_basis"] is None and m["limit_rtt_ms"] is None and "SimCodec" in m["codec"]
 
@@ -115,7 +116,7 @@ def test_sim_summary_is_unchanged_and_has_no_limit_basis():
 # ------------------------------------------------------------------ results: the PDF names the format
 def _stored(st, codec):
     prof = P.validate_profile({"name": f"MB {codec}", "transport": "serial", "mode": "mirrored", "mirrored": {"codec": codec, "limit_basis": "one_way_est"}})
-    r = E.selftest(duration_s=3, a={"codec": codec, "baud": 38400, "trip_every_s": 0.5}, b={"codec": codec, "baud": 38400})
+    r = mbsim.selftest(duration_s=3, a={"codec": codec, "baud": 38400, "trip_every_s": 0.5}, b={"codec": codec, "baud": 38400})
     s = r["a"].summary(threshold_ms=60.0, percentile=99, max_loss_pct=0.1, max_down_pct=0.1, limit_basis=prof["mirrored"]["limit_basis"])
     rid = st.create_run(st.current_session()["id"], prof, "pi1", "serial", leg={"label": "pi1 → pi2", "kind": "round_trip", "basis": "rtt", "tester": "pi1", "reflector": "pi2", "controller": "pi1"})
     s["endpoints"] = {"source": "pi1", "dest": "pi2", "kind": "round_trip", "basis": "rtt", "controller": "pi1", "label": "pi1 → pi2"}

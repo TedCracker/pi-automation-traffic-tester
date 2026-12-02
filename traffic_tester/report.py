@@ -114,6 +114,12 @@ def _leg_lines(r) -> List:
     if ctl:
         txt += f" &nbsp; - &nbsp; started from {_x(str(ctl))}"
     out = [Paragraph(txt, BODY)]
+    ser = s_.get("serial_ports") or lg.get("serial") or {}
+    if ser.get("port") or ser.get("far_port"):
+        words = [f"{_x(str(a))}: {_x(str(ser['port']))}" + (" (picked automatically)" if ser.get("auto") else "")] if ser.get("port") else []
+        if ser.get("far_port"):
+            words.append(f"{_x(str(b))}: {_x(str(ser['far_port']))}")
+        out.append(Paragraph("<b>Serial ports used</b> " + " &nbsp; - &nbsp; ".join(words), BODY))
     if r.get("group_id"):
         out.append(Paragraph(f"One of the directions of a test run in both directions at once (group {r['group_id']}). The pass/fail is judged on "
                              + ("the delay from the sender to the answering Pi." if basis == "up" else "the round trip."), SMALL))
@@ -353,8 +359,14 @@ def _measure_cell(m, key):
     """One application's numbers in one step, as the cell of the test-set table."""
     if not m:
         return "-"
-    pc = key or "p99"
-    lat = (m.get("lat_ms") or {}).get(pc)
+    t = key or {}
+    n = t.get("latency_percentile", 99)
+    pc = "max" if n == 100 else f"p{n}"
+    if t.get("latency_basis") == "half_rtt":
+        v = (m.get("rtt_ms") or {}).get(pc)
+        lat = None if v is None else v / 2
+    else:
+        lat = (m.get("lat_ms") or {}).get(pc)
     return f"loss {_fmt(m['loss_pct'], '%')}<br/>delay {_fmt(lat, 'ms')}<br/>jitter {_fmt(m.get('jitter_ms'), 'ms')}<br/>{_fmt(m['rx_mbps'], 'Mb/s')}"
 
 
@@ -364,11 +376,16 @@ def _target_text(t: dict) -> str:
         out.append(f"loss &lt;= {t['max_loss_pct']:g} %")
     if t.get("max_latency_ms"):
         pc = t.get("latency_percentile", 99)
-        out.append(f"delay {'max' if pc == 100 else 'p' + str(pc)} &lt;= {t['max_latency_ms']:g} ms")
+        what = "one-way est. (RTT/2)" if t.get("latency_basis") == "half_rtt" else "delay"
+        out.append(f"{what} {'max' if pc == 100 else 'p' + str(pc)} &lt;= {t['max_latency_ms']:g} ms")
     if t.get("max_jitter_ms"):
         out.append(f"jitter &lt;= {t['max_jitter_ms']:g} ms")
     if t.get("min_throughput_mbps"):
         out.append(f"throughput &gt;= {t['min_throughput_mbps']:g} Mb/s")
+    if t.get("min_availability_pct") is not None:
+        out.append(f"available &gt;= {t['min_availability_pct']:g} %")
+    if t.get("max_outage_ms") is not None:
+        out.append(f"outage &lt;= {t['max_outage_ms']:g} ms")
     return "<br/>".join(out) or "none"
 
 
@@ -380,7 +397,7 @@ def _testset_block(s: dict) -> List:
     out.append(Paragraph("<b>Steps:</b> " + st, BODY))
     out.append(Paragraph("Applications against their targets" + (" <font size=8 color='#5c6b7a'>(example targets, not from a standard)</font>" if ts.get("example_targets") else ""), H3))
     head = ["Application", Paragraph("Target", SMALL), Paragraph("Alone", SMALL), Paragraph("All together", SMALL)]
-    has_alone, has_fill = any(a.get("alone") for a in ts["apps"]), any(a.get("fill") for a in ts["apps"])
+    has_alone, has_fill = any(a.get("alone") for a in ts["apps"]) and not (ts.get("group") == "fit" and len(ts["apps"]) == 1), any(a.get("fill") for a in ts["apps"])
     if not has_alone:
         head.pop(2)
     if has_fill:
@@ -389,15 +406,14 @@ def _testset_block(s: dict) -> List:
     rows = [head]
     for a in ts["apps"]:
         t = a["target"]
-        pc = "max" if t.get("latency_percentile") == 100 else f"p{t.get('latency_percentile', 99)}"
         margins = "<br/>".join(f"{_x(c['label'])} {'+' if (c['margin'] or 0) >= 0 else ''}{_fmt(c['margin'], c['unit'])}" for c in a["checks"] if c["margin"] is not None) or "-"
         res = "PASS" if a["pass"] else "FAIL" if a["pass"] is False else "not checked"
         row = [Paragraph(f"<b>{_x(a['name'])}</b><br/><font size=7 color='#5c6b7a'>{_x(a['type'])} {_x(a['size'])}</font>", SMALL), Paragraph(_target_text(t), SMALL)]
         if has_alone:
-            row.append(Paragraph(_measure_cell(a.get("alone"), pc), SMALL))
-        row.append(Paragraph(_measure_cell(a["together"], pc), SMALL))
+            row.append(Paragraph(_measure_cell(a.get("alone"), t), SMALL))
+        row.append(Paragraph(_measure_cell(a["together"], t), SMALL))
         if has_fill:
-            row.append(Paragraph(_measure_cell(a.get("fill"), pc), SMALL))
+            row.append(Paragraph(_measure_cell(a.get("fill"), t), SMALL))
         row += [Paragraph(margins, SMALL), res]
         rows.append(row)
     out.append(_tbl(rows))
@@ -408,6 +424,44 @@ def _testset_block(s: dict) -> List:
     sign.setStyle(TableStyle([("FONTSIZE", (0, 0), (-1, -1), 8), ("TEXTCOLOR", (0, 0), (-1, -1), GREY), ("LINEBELOW", (1, 0), (1, -1), 0.5, GREY), ("LINEBELOW", (3, 0), (3, -1), 0.5, GREY),
                               ("VALIGN", (0, 0), (-1, -1), "BOTTOM")]))
     out += [Paragraph("Sign-off", H3), sign]
+    return out
+
+
+def _outage_text(ms) -> str:
+    if ms is None:
+        return "-"
+    return f"{ms / 1000:.2f} s" if ms >= 1000 else f"{ms:.0f} ms"
+
+
+def _avail_block(s: dict) -> List:
+    """Availability and outages of every stream (SPEC 17); nothing for older results and Throughput in steps."""
+    xs = [x for x in s.get("streams") or [] if x.get("avail")]
+    if not xs or s.get("steps"):
+        return []
+    out: List = [Paragraph("Availability and outages", H3)]
+    rows = [["Stream", "Available", "Errored s", "Severely errored s", "Unavailable s", "Longest lost run", "Outages", "Longest", "Total"]]
+    for x in xs:
+        a, o = x["avail"], x.get("outages") or {}
+        rows.append([Paragraph(_x(x["name"]), SMALL), "-" if a["availability_pct"] is None else f"{a['availability_pct']:g} %", a["es"], a["ses"], a["uas"], a["longest_loss_pkts"],
+                     o.get("count", "-"), _outage_text(o.get("max_ms")) if o.get("count") else "-", _outage_text(o.get("total_ms")) if o.get("count") else "-"])
+    out.append(_tbl(rows, [36 * mm, 19 * mm, 15 * mm, 23 * mm, 20 * mm, 20 * mm, 15 * mm, 16 * mm, 16 * mm]))
+    for x in xs:
+        o = x.get("outages") or {}
+        if not o.get("count"):
+            continue
+        hist = ", ".join(f"{l}: {n}" for l, n in zip(o["hist_labels"], o["hist"]) if n)
+        out.append(Paragraph(f"<b>{_x(x['name'])}: outages</b> (by length - {_x(hist)})", SMALL))
+        lst = [["#", "Start (s into run)", "End", "Lasted", "Packets lost"]]
+        for k, e in enumerate(o["list"][:40], 1):
+            lst.append([k, "-" if e["start_s"] is None else f"{e['start_s']:g}", "not back" if e["open"] else ("-" if e["end_s"] is None else f"{e['end_s']:g}"),
+                        _outage_text(e["ms"]), "-" if e["lost"] is None else e["lost"]])
+        out.append(_tbl(lst))
+        if o["count"] > 40:
+            out.append(Paragraph(f"The first 40 of {o['count']} outages are listed.", SMALL))
+    a = xs[0]["avail"]
+    thr = (xs[0].get("outages") or {}).get("threshold_ms")
+    out.append(Paragraph(f"Errored second = any loss; severely errored = {a['ses_loss_pct']:g} % or more lost. Unavailable time starts with 10 severely errored seconds in a row and ends "
+                         f"with 10 that are not (ITU-T G.826 style, applied to packets); errored seconds are counted in available time. Outage = nothing arrived for more than {thr:g} ms.", SMALL))
     return out
 
 
@@ -444,6 +498,7 @@ def _gen_section(store, r) -> List:
                           g.get("rx_mbps"), _ms(g.get("jitter_ms")), _ms((g.get("lat_ms") or {}).get("p99")) if isinstance(g.get("lat_ms"), dict) else "-"] for g in pr]))
     out.append(Paragraph("Streams", H3))
     out.append(_tbl(rows, [32 * mm, 18 * mm, 24 * mm, 16 * mm, 16 * mm, 13 * mm, 14 * mm, 38 * mm, 14 * mm, 18 * mm]))
+    out += _avail_block(s)
     ints = store.run_gen_intervals(r["id"])
     if ints:
         by = {}
@@ -475,6 +530,10 @@ def _gen_section(store, r) -> List:
         lim.append(f"jitter <= {rule['max_jitter_ms']} ms")
     if rule.get("min_throughput_mbps"):
         lim.append(f"throughput >= {rule['min_throughput_mbps']} Mb/s")
+    if rule.get("min_availability_pct") is not None:
+        lim.append(f"available >= {rule['min_availability_pct']:g} %")
+    if rule.get("max_outage_ms") is not None:
+        lim.append(f"longest outage <= {rule['max_outage_ms']:g} ms")
     out.append(Paragraph("Pass rule: " + ("each application's own target (see the table at the top)" if s.get("testset") else ", ".join(lim) or "none"), SMALL))
     for x in s["streams"]:
         for w in x.get("warnings", []):

@@ -83,10 +83,15 @@ def headline(r: dict) -> List[tuple]:
         t = s.get("totals") or {}
         lat = t.get("lat_ms") or {}
         jit = [x.get("jitter_ms") for x in s.get("streams") or [] if x.get("jitter_ms") is not None]
+        av = t.get("avail") or {}
         return [("rx_mbps", "Received", "Mb/s", t.get("rx_mbps"), "higher"), ("tx_mbps", "Sent", "Mb/s", t.get("tx_mbps"), None),
                 ("loss", "Lost", "%", t.get("loss_pct"), "lower"), ("p50", "Delay, typical (p50)", "ms", lat.get("p50"), "lower"),
                 ("p99", "Delay, slowest 1 % (p99)", "ms", lat.get("p99"), "lower"), ("jitter", "Jitter", "ms", max(jit) if jit else None, "lower"),
-                ("sent", "Packets sent", "", t.get("tx_pkts"), None)]
+                ("sent", "Packets sent", "", t.get("tx_pkts"), None),
+                ("avail", "Availability", "%", av.get("availability_pct"), "higher"), ("es", "Errored seconds", "", av.get("es"), "lower"),
+                ("ses", "Severely errored seconds", "", av.get("ses"), "lower"), ("uas", "Unavailable seconds", "", av.get("uas"), "lower"),
+                ("lostrun", "Longest run of lost packets", "", av.get("longest_loss_pkts"), "lower"), ("outages", "Outages", "", av.get("outages"), "lower"),
+                ("outage", "Longest outage", "ms", av.get("max_outage_ms"), "lower")]
     m = s.get("mirrored") or {}
     if k == "mirrored" and m.get("emulator"):
         t, e, rej = m.get("transfer") or {}, m.get("rtt") or {}, m.get("rejects") or {}
@@ -183,6 +188,10 @@ def setup_of(r: dict) -> Dict[str, str]:
         lim = [f"loss ≤ {rule['max_loss_pct']:g} %"] if rule.get("max_loss_pct") is not None else []
         if rule.get("max_latency_ms"):
             lim.append(f"delay p{rule.get('latency_percentile', 99)} ≤ {rule['max_latency_ms']:g} ms")
+        if rule.get("min_availability_pct") is not None:
+            lim.append(f"available at least {rule['min_availability_pct']:g} %")
+        if rule.get("max_outage_ms") is not None:
+            lim.append(f"longest outage ≤ {rule['max_outage_ms']:g} ms")
         if rule.get("max_jitter_ms"):
             lim.append(f"jitter ≤ {rule['max_jitter_ms']:g} ms")
         if rule.get("min_throughput_mbps"):

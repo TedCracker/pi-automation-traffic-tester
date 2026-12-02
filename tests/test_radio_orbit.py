@@ -5,6 +5,7 @@ import time
 
 import pytest
 
+import mbsim
 from traffic_tester import profiles as P, radio as R, repeats as RPT
 
 
@@ -160,7 +161,7 @@ def test_coverage_busy_hours_and_tags():
 def test_emulator_reports_bytes_packetization_and_hourly(monkeypatch):
     from traffic_tester.mbemu import engine as E
     monkeypatch.setattr(E, "HOURLY_MIN_S", 1)
-    r = E.selftest(2.5, a={"codec": "trip"}, b={"codec": "trip"})
+    r = mbsim.selftest(2.5, a={"codec": "trip"}, b={"codec": "trip"})
     m = r["summary"]["mirrored"]
     assert m["bytes"]["tx_frames"] > 100 and m["bytes"]["tx_bytes"] == m["bytes"]["tx_frames"] * 19
     assert m["bytes"]["tx_link_bytes"] > 0 and m["bytes"]["rx_link_bytes"] > 0

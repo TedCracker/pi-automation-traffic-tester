@@ -117,7 +117,7 @@ def list_ports() -> List[dict]:
                         "latency_timer_ms": lt, "adapter_slow": lt is not None and lt > 1, "openable": _openable(p)})
     for extra in filter(None, os.environ.get("TT_EXTRA_SERIAL_PORTS", "").split(":")):       # test hook: virtual ports (pty pairs) in screenshots/tests
         if extra not in [o["path"] for o in out]:
-            out.append({"path": extra, "label": "Test serial port", "usb": False, "kind": "other", "debug_connector": False, "latency_timer_ms": None, "adapter_slow": False, "openable": True})
+            out.append({"path": extra, "label": "Test serial port", "usb": False, "test": True, "kind": "other", "debug_connector": False, "latency_timer_ms": None, "adapter_slow": False, "openable": True})
     out.sort(key=lambda x: (_KIND_RANK.get(x["kind"], 3), x["path"]))
     return out
 

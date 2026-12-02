@@ -228,7 +228,7 @@ All integers big-endian. CRC = CRC-16/CCITT-FALSE (poly 0x1021, init 0xFFFF) ove
   "description": "Plain-words purpose shown in the preset card",
   "builtin": true,
   "transport": "serial",                 // serial | udp | tcp
-  "serial": {"port": "auto", "baud": 19200, "bytesize": 8, "parity": "N", "stopbits": 1},
+  "serial": {"port": "auto", "baud": 38400, "bytesize": 8, "parity": "N", "stopbits": 1},
   "net":    {"peer_host": "", "port": 20500, "dscp": 46},
   "frame": "compact",                    // compact | extended
   "interval_ms": 50,
@@ -250,14 +250,14 @@ All integers big-endian. CRC = CRC-16/CCITT-FALSE (poly 0x1021, init 0xFFFF) ove
 
 | Preset | Transport | Key settings |
 |---|---|---|
-| **DER trip test** | Serial 19200 8N1, compact | 10 ms interval, 10 min, 60 ms threshold, p99, loss ≤ 0.1 %, idle gaps 5 s/30 s/2 min ×3 |
+| **DER trip test** | Serial 38400 8N1, compact | 10 ms interval, 10 min, 60 ms threshold, p99, loss ≤ 0.1 %, idle gaps 5 s/30 s/2 min ×3 |
 | DER trip test (IP) | UDP, extended | same timing over the radio's Ethernet port |
 | Quick link check | UDP | 20 ms interval, 60 s, no idle probes |
 | TCP session test | TCP | 50 ms, 10 min, reconnect timing, keepalive on |
 | Overnight soak | Serial | 100 ms interval, 12 h, idle interleaved incl. 10 min gap, 10 s summaries |
-| Back-to-back baseline | Serial | null-modem, 20 ms, 60 s, threshold 10 ms — measures local Pi + adapter overhead |
+| Back-to-back baseline | Serial 38400 | null-modem, 20 ms, 60 s, threshold 10 ms — measures local Pi + adapter overhead |
 
-19200 baud / 10 ms (release 1.5.6; was 50 ms): 10 ms gives 60,000 samples in 10 min (~700 B/s each way) and leaves radio headroom; on the real Pis latency is set by the baud rate, not the period (see the maintainer's private notes). Mirrored Bits runs 9600–38400 baud and sends continuously. Users can change it in a duplicate.
+Serial default 38400 (2026-12-02; was 19200) for new serial tests and the trip, soak and back-to-back presets; the Orbit transfer-trip preset keeps 19200 (set to match the radio's serial port), sniffer presets keep the monitored device's speed. Port `auto` = the one USB-serial adapter plugged in; several: the one used successfully last, else the first `/dev/serial/by-id` name; none: an error. The Pi's own UARTs are never picked automatically. Each Pi resolves it at the start of a run and the run records the port used. 10 ms interval (release 1.5.6; was 50 ms): 10 ms gives 60,000 samples in 10 min (~700 B/s each way) and leaves radio headroom; on the real Pis latency is set by the baud rate, not the period (see the maintainer's private notes). Mirrored Bits runs 9600–38400 baud and sends continuously. Users can change it in a duplicate.
 
 ### 6.3 Rules
 - Built-ins live in code, are seeded into the DB with `builtin=1` on start, cannot be edited/deleted (API returns 403), only duplicated ("DER trip test (copy)").
@@ -573,7 +573,7 @@ A test set is a generator profile with `gen.testset.enabled`: its streams are ap
 Setup (tap picker, capture filter = what is saved) -> workbench (live, after Stop, or a saved capture). Routes: `GET /api/sniff/view?src=live|run:<id>&filter=&after=&limit=` (rows + total / shown / errors), `GET /api/sniff/flows`, `GET /api/sniff/summary` (protocols, timing), `GET /api/sniff/packet/{n}?src=` (layers with byte ranges), `POST /api/sniff/display/check`, `POST /api/sniff/save-shown {src, filter, keep}`. Engine: `sniff/workbench.py` (`Analyzer`, `OpenCapture`, `save_filtered`), `sniff/display.py` (display filter), `sniff/protocols.py` (GOOSE, R-GOOSE, SNMP, IEC 104, PTP). Row fields: `delta_ms` (time since the previous packet of the conversation; on a response the request-to-response time), `resp_ms`, `retrans`, `errors`, `crc_bad`, `flow`, `dir`, plus `sip/dip/sport/dport/smac/dmac/l4/vlan` for filtering.
 
 
-## 17. Network fitness-for-purpose (planned — Alex 2026-12-02, not built)
+## 17. Network fitness-for-purpose (Alex 2026-12-02; items 1, 3, 4 built, 2 and 6 planned)
 **Point of view: the network engineer.** The app validates that a network technology or a live network meets the numbers an automation/protection
 engineer asks for. It does not replace relays or teleprotection test sets, and it does not claim IEC 60834-1 compliance. Standards cited here
 are from memory (Claude, 2026-12-02). Check the current editions before any pass/fail value ships.
@@ -591,3 +591,17 @@ measurements in the engine first; those are marked **[engine]**. The profile the
 | 6 | Path check: MTU black-hole + back-to-back frames (RFC 2544) | Profile + small **[engine]** | Step packet size up and report the largest size that gets through (Orbit GRE path silently drops >1268 B, see FIELD-SHIP-RESULT.md). Back-to-back burst length = existing "Burst stress", reframed as RFC 2544 back-to-back. |
 
 Suggested order: 1 → 3 → 4 → 2 → 6.
+
+### 17.1 As built (items 1, 3, 4)
+- **Presets** (`traffic_tester/fitness.py`, group `fit`): IEC 61850-5 TT1-TT6 (TT0 has no upper limit, so no preset), IEEE 1646 (protection 8 ms / monitoring and control 1 s / O&M 10 s, external to the substation), utility DTT ask (60 ms, 0.1 % loss, 99.9 % availability), soak 24 h and 7 d (20 packets/s), failover (100 packets/s, max recovery 1 s). All example targets, written from memory.
+- **Targets / rules:** `latency_basis` (`one_way` | `half_rtt` = one-way estimate RTT/2), `min_availability_pct`, `max_outage_ms`, on a stream target and on a profile rule. `gen.avail`: `ses_loss_pct` 30, `outage_intervals` 3, `min_gap_ms` 20, `failover`.
+- **Seconds** (`gen/avail.py`): packets are counted per second of the sender's clock (carried in each packet) on both ends, so loss per second needs no clock agreement. Unavailable time starts with 10 consecutive SES and ends with 10 consecutive non-SES; those 10 belong to the new state. ES and SES are counted in available time only. Seconds in which nothing was sent are not counted.
+- **Outage:** nothing received for more than max(N x send interval, `min_gap_ms`). The 20 ms floor keeps ordinary scheduling jitter from counting at high packet rates. Silence at the start or end of a stream is taken from the sender's first/last packet; time a stream was switched off is excluded. A late burst after a stall counts, with 0 packets lost.
+- **Network down at the sender** (ENETDOWN, ENETUNREACH, EHOSTUNREACH, ECONNREFUSED, EPERM ...): the packet counts as offered and lost, and the run goes on (UDP, IP, L2). TCP is unchanged: a lost connection still ends the stream with an error, and TCP loss shows as delay.
+- **Older version on one Pi:** no per-second counts come back, so the availability block is absent and an availability or outage limit reads "could not be checked" (not a pass).
+- **Long runs:** over 24 h, chart rows are 10 s averages; the far Pi waits 1 h (not 3 min) without word from the controller before it drops a test of 1 h or more.
+
+
+### 17.7 "Ethernet + serial baseline" test set (2026-12-02)
+
+One click (Tests → Link basics) for two Pis joined directly by an Ethernet cable and a null-modem cable, before they go on the network under test. Three ordinary tests run one after another (`baseline.py`): serial back-to-back (auto port, 38400, 20 ms, 60 s), UDP trip-like stream (10 ms, 60 s), throughput in steps (13.9). "Save as baseline" sets each result as the baseline of its test (7.4); later runs of the set show "vs baseline" per part. The network parts use the wired port that shares a network with the other Pi; when there is none the page says so. The state of the last set is kept in memory only (the results are stored as usual).

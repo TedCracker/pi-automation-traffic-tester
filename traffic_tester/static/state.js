@@ -33,6 +33,9 @@ export function connectWS() {
   };
 }
 
+// "Serial port /dev/ttyUSB0 (picked automatically) · far end /dev/ttyUSB1": what a serial run really opened ('' for other tests).
+export const serialWords = (s, tester, refl) => !s || !(s.port || s.far_port) ? '' : [s.port ? `${tester || 'Sender'}: serial port ${s.port}${s.auto ? ' (picked automatically)' : ''}` : '', s.far_port ? `${refl || 'far end'}: ${s.far_port}` : ''].filter(Boolean).join(' · ');
+
 // Pull the current run from the server (used when the live connection is down, and for the manual Refresh): the newest window of messages + the latest numbers.
 // Who sends and who answers in each direction of the running (or just finished) test, by name: from the stored run rows ("pi1 → pi2").
 export async function loadLegs() {
@@ -44,7 +47,7 @@ export async function loadLegs() {
   const legs = [];
   for (const [i, id] of ids.entries()) {
     const r = await api(`/runs/${id}`).catch(() => null), l = (r && r.leg) || {};
-    legs.push({ index: i, run_id: id, label: l.label || '', tester: l.tester || '', reflector: l.reflector || '', kind: l.kind || 'round_trip', basis: l.basis || 'rtt' });
+    legs.push({ index: i, run_id: id, label: l.label || '', tester: l.tester || '', reflector: l.reflector || '', kind: l.kind || 'round_trip', basis: l.basis || 'rtt', serial: l.serial || null });
   }
   L.legs = legs; L.legsFor = ids.join();
   return legs;

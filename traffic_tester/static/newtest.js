@@ -107,6 +107,10 @@ function fit(p) {         // after any change of port / protocol: drop what no l
 }
 function choosePort(id) {
   const p = N.c.p;
+  if (id === 'serialauto') {                        // "the USB-serial adapter plugged in": no port is stored, each run finds it
+    if (p.transport !== 'serial') { p.transport = 'serial'; toast('Protocol set to Serial.', false, 5000); }
+    N.portId = null; N.portPicked = true; return fit(p);
+  }
   if (!id) { if (p.transport === 'serial') { p.transport = 'udp'; toast('Protocol set to UDP: pick another one in row 2 if you need to.', false, 5000); } N.portId = null; N.portPicked = true; return fit(p); }
   const port = portOf(id); if (!port) return;
   const ser = port.kind === 'serial';
@@ -153,13 +157,14 @@ function portRow() {
   const main = x => x.link || (sp && sp.id === x.id) || /usb/i.test(x.id + x.label);      // ports with a link, USB adapters and the chosen one; the rest behind "more ports"
   const few = N.allPorts ? N.ports : N.ports.filter(main), hidden = N.ports.length - few.length;
   const autoChip = chip('data-nt="port" data-id="" data-testid="nt-port-auto"', !sp && !ser, ser ? 'Network (automatic)' : 'Automatic', ser ? 'Switch to UDP / TCP over the port that reaches the far Pi' : 'The port that reaches the far Pi');
-  const chips = autoChip + few.map(x => chip(`data-nt="port" data-id="${esc(x.id)}" data-testid="nt-port-${esc(x.name)}"`, sp && sp.id === x.id, `${esc(x.label)} <span class="mono">${esc(x.name)}</span>`, x.state + (x.you_are_here ? ' · you are connected here' : ''))).join('');
+  const serialAuto = ser || N.ports.some(x => x.kind === 'serial') ? chip('data-nt="port" data-id="serialauto" data-testid="nt-port-serialauto"', ser && !sp, 'Automatic serial', 'Automatic — the USB-serial adapter plugged in') : '';
+  const chips = autoChip + serialAuto + few.map(x => chip(`data-nt="port" data-id="${esc(x.id)}" data-testid="nt-port-${esc(x.name)}"`, sp && sp.id === x.id, `${esc(x.label)} <span class="mono">${esc(x.name)}</span>`, x.state + (x.you_are_here ? ' · you are connected here' : ''))).join('');
   const bauds = [9600, 19200, 38400], other = N.otherBaud || !bauds.includes(p.serial.baud);
   const speed = ser ? `<div class="ntsub"><span class="ntlab">Speed ${tip('baud')}</span><div class="ntchips">${bauds.map(b => chip(`data-nt="baud" data-id="${b}" data-testid="nt-baud-${b}"`, !other && p.serial.baud === b, String(b), '')).join('')}${chip('data-nt="baud" data-id="other" data-testid="nt-baud-other"', other, 'Other…', '')}</div>
       ${other ? `<label class="f ntother"><span>Speed (baud)</span><input data-k="serial.baud" data-t="num" type="number" inputmode="numeric" value="${Number.isFinite(p.serial.baud) ? p.serial.baud : ''}">${errEl('serial.baud')}</label>` : ''}</div>` : '';
   const none = !N.ports.length ? `<p class="muted">No test port found on this Pi. Plug in a cable or the USB-serial adapter.</p>` : '';
-  const line = sp ? `${sp.label} ${sp.name}${ser ? ` · ${p.serial.baud} baud` : sp.ip ? ' · ' + sp.ip : ''}${N.portId ? '' : ' · automatic'}` : (ser ? 'First serial adapter (automatic)' : 'Automatic · the port that reaches the far Pi');
-  return rowHtml('port', 1, 'Port', line, (!!sp && !sp.missing) || (!sp && !ser), `<div class="ntchips" role="group" aria-label="Port on ${esc(meName())}">${chips}</div>${hidden ? `<button type="button" class="btn small ghost" data-nt="allports" data-testid="nt-all-ports" style="margin-top:8px">＋ ${hidden} more port${hidden > 1 ? 's' : ''} (no link)</button>` : ''}${none}
+  const line = sp ? `${sp.label} ${sp.name}${ser ? ` · ${p.serial.baud} baud` : sp.ip ? ' · ' + sp.ip : ''}${N.portId ? '' : ' · automatic'}` : (ser ? `Automatic — the USB-serial adapter plugged in · ${p.serial.baud} baud` : 'Automatic · the port that reaches the far Pi');
+  return rowHtml('port', 1, 'Port', line, (!!sp && !sp.missing) || (!sp && (!ser || N.ports.some(x => x.kind === 'serial'))), `<div class="ntchips" role="group" aria-label="Port on ${esc(meName())}">${chips}</div>${hidden ? `<button type="button" class="btn small ghost" data-nt="allports" data-testid="nt-all-ports" style="margin-top:8px">＋ ${hidden} more port${hidden > 1 ? 's' : ''} (no link)</button>` : ''}${none}
     ${sp && sp.missing ? `<p class="why">${esc(sp.name)} is not on this Pi now. Pick one of the ports above.</p>` : ''}${speed}
     <div class="row"><button type="button" class="btn small" data-nt="rescan" data-testid="nt-rescan">↻ Look again</button><span class="muted">Ports of <b>${esc(meName())}</b>, the Pi you are on.</span></div>`);
 }
@@ -203,7 +208,7 @@ function farPortHtml(ep) {
   const key = farKey(ep), st = N.far[key], cur = ep.serial_port || 'auto';
   if (!st) { loadFar(key); }
   const opts = (st ? st.list : []).filter(x => x.kind === 'serial').map(x => `<option value="${esc(x.id)}" ${cur === x.id ? 'selected' : ''}>${esc(x.label)} ${esc(x.name)}</option>`).join('');
-  return `<details class="ntmore"><summary>Port on ${esc(farName(ep))}: ${cur === 'auto' ? 'found automatically' : esc(cur)}</summary><label class="f"><span>Serial port on ${esc(farName(ep))}</span><select data-nt-farport="1" data-testid="nt-far-port"><option value="auto">Automatic (its first serial adapter)</option>${opts}${cur !== 'auto' && !opts.includes(`"${cur}"`) ? `<option value="${esc(cur)}" selected>${esc(cur)}</option>` : ''}</select>${st && st.error ? `<small class="why">Could not list its ports: ${esc(st.error)}</small>` : ''}</label></details>`;
+  return `<details class="ntmore"><summary>Port on ${esc(farName(ep))}: ${cur === 'auto' ? 'the USB-serial adapter plugged in' : esc(cur)}</summary><label class="f"><span>Serial port on ${esc(farName(ep))}</span><select data-nt-farport="1" data-testid="nt-far-port"><option value="auto">Automatic — the USB-serial adapter plugged in</option>${opts}${cur !== 'auto' && !opts.includes(`"${cur}"`) ? `<option value="${esc(cur)}" selected>${esc(cur)}</option>` : ''}</select>${st && st.error ? `<small class="why">Could not list its ports: ${esc(st.error)}</small>` : ''}</label></details>`;
 }
 async function loadFar(key) {
   N.far[key] = { list: [], error: '', loading: true };
@@ -322,8 +327,8 @@ async function doChecks() {
     try {
       const r = await api('/selfcheck', { method: 'POST', body: { port: N.portId || 'auto' } });
       out.push(r.ftdi ? (r.ok ? { s: 'ok', id: 'serial', chip: 'USB adapter fast', title: 'USB adapter is fast', text: r.message } : { s: 'warn', id: 'serial', chip: 'USB adapter adds delay', title: 'This USB adapter adds up to 16 ms of delay', text: r.message, fix: 'Fix now (set to 1 ms)', fixAct: 'fixftdi', port: N.portId || 'auto' })
-        : { s: 'ok', id: 'serial', chip: 'serial port found', title: 'Serial port found', text: r.port + ': ' + r.message });
-    } catch (er) { out.push({ s: 'bad', id: 'serial', title: 'No serial adapter found', text: er.message + ' Plug in the USB-serial cable, then “Look again” in row 1.' }); }
+        : { s: 'ok', id: 'serial', chip: 'serial port found', title: 'Serial port found', text: r.port + (N.portId ? '' : ' (picked automatically)') + ': ' + r.message });
+    } catch (er) { out.push({ s: 'bad', id: 'serial', title: 'No serial adapter found', text: er.message.replace(/[.\s]*$/, '.') + ' Then “Look again” in row 1.' }); }
   }
   if (GOOSE(p.transport)) { const g = S.status.goose_raw || {}; if (!g.ok) out.push({ s: 'bad', id: 'goose', title: 'GOOSE is not possible on this install', text: g.reason || 'It needs the installed service (raw network access).' }); }
   if (!out.some(x => x.s === 'bad')) {
@@ -472,7 +477,6 @@ export async function openNewTest(root, { profile = null, mode = 'new', cb = {},
   } else {
     const d = defaultPort('eth') || defaultPort('serial');
     N.portId = null; p.transport = d && d.kind === 'serial' ? 'serial' : 'udp';
-    if (d && d.kind === 'serial') N.portId = d.id;
     m.flow = 'out';
   }
   if (m.flow === 'out' && !m.far.length) {        // nothing chosen yet (a new test, or a built-in test with no far end): tick the only other Pi, or the one used last

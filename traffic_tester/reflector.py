@@ -168,7 +168,7 @@ class ReflectorService:
 
     # ------------------------------------------------------------ per test
     def ensure(self, cfg: dict, owner: str, delay_ms: float = 0.0, drop_pct: float = 0.0) -> dict:
-        prof = self._prof(cfg)
+        prof = factory.pin_serial(self._prof(cfg))
         shared = prof["transport"] in ("udp", "tcp") and prof.get("mode", "echo") == "echo" and not (self.hooks and (delay_ms or drop_pct))
         key = key_of(prof) + ("" if shared else f"#{owner}" if prof["transport"] in ("udp", "tcp") else "")
         with self.lock:
@@ -236,6 +236,11 @@ class ReflectorService:
                 e.owners.discard(owner)
                 if e.owners or e.default:
                     continue
+                try:
+                    if e.prof["transport"] == "serial" and e.resp.status().get("echoed", 0) > 0:
+                        factory.remember_serial_port(e.prof["serial"]["port"])
+                except Exception:
+                    log.debug("serial port not remembered", exc_info=True)
                 try:
                     e.resp.stop()
                 except Exception:

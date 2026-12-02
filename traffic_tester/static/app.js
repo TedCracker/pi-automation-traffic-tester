@@ -2,6 +2,7 @@ import { $, $$, api, toast, esc, NAMES } from './ui.js';
 import { S, connectWS, onLive, pullLive, isTestset } from './state.js';
 import { renderTestset, tsRun } from './testset.js';
 import { renderSetup, initSetup } from './setup.js';
+import { wantsBaseline, renderBaseline } from './baseline.js';
 import { renderHome } from './home.js';
 import { renderConfig } from './config.js';
 import { initTransport, setTransportTab, paint as paintTransport, runKind } from './transport.js';
@@ -49,7 +50,8 @@ export async function show(t, opts = {}) {
       if (r.running && r.kind !== 'generator' && r.kind !== 'sniffer' && !S.live.running) await pullLive();
       const trip = runKind() === 'trip';
       const tsOn = r.running ? !!r.testset : (S.live.done && S.showDone && isTestset(S.live.profile));      // a test set: the page is the table of applications (setup, run and result are one screen)
-      if (tsOn) { setScreen('run', 'tests'); await renderTestset(root, show); }
+      if (await wantsBaseline()) { setScreen('setup', 'tests'); await renderBaseline(root, show); }       // the Ethernet + serial baseline set: its own page while open or running
+      else if (tsOn) { setScreen('run', 'tests'); await renderTestset(root, show); }
       else if (trip && (S.live.running || (S.live.done && S.showDone))) { setScreen('run', 'tests'); renderRun(root, show); }
       else await renderSetup(root, (t, o) => show(typeof t === 'string' ? t : 'tests', o));
     }

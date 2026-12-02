@@ -2,10 +2,11 @@
 resync after a lost character, PU/DO = 2, the p99.9 pass rule and the new built-in preset."""
 import random
 
+import mbsim
 from traffic_tester import profiles as P
 from traffic_tester.mbemu import Settings, Emulator, get_codec, Framer
 from traffic_tester.mbemu import codec as C
-from traffic_tester.mbemu.engine import LatHist, selftest, verdict
+from traffic_tester.mbemu.engine import LatHist, verdict
 from tests.test_mbemu import Clock, FakeLink
 
 MS = 1_000_000
@@ -204,7 +205,7 @@ def test_rule_accepts_p99_9_and_the_preset_is_listed():
 
 
 def test_whole_run_back_to_back_over_the_internal_wire():
-    r = selftest(duration_s=3, a={"codec": "trip", "baud": 19200, "trip_every_s": 0.5, "rmb_pu": [2] * 8, "rmb_do": [2] * 8, "rtt_max_ms": 200},
+    r = mbsim.selftest(duration_s=3, a={"codec": "trip", "baud": 19200, "trip_every_s": 0.5, "rmb_pu": [2] * 8, "rmb_do": [2] * 8, "rtt_max_ms": 200},
                  b={"codec": "trip", "baud": 19200, "rmb_pu": [2] * 8, "rmb_do": [2] * 8, "rtt_max_ms": 200})
     s = r["summary"]
     m = s["mirrored"]

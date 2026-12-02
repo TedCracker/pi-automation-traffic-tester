@@ -70,6 +70,7 @@ class LegRun:
         self.done = False                       # the row is final and everything prepared for it is released: a new test may start
         self.recent: deque = deque(maxlen=600)  # this link's newest messages (the live chart of a link picked in the table of links)
         self.since = None                       # the numbers since the last mark (marks.Since / marks.SinceCounters)
+        self.info: Optional[dict] = None        # what is stored with the run row about the two ends
 
 
 class RunManager:
@@ -226,18 +227,20 @@ class RunManager:
                 raise factory.ConfigError("Impairment needs extra permission: " + ok["reason"])
         # local senders: open the transport now, so a bad port / address is refused before anything is recorded
         local: dict = {}
+        picked: dict = {}                  # leg -> the profile with the serial port this Pi really uses
         claimed: list = []
         owner = OR.new_owner(svc)
         try:
             for l in legs:
                 if not l.tester.is_self:
                     continue
-                p = l.profile
+                p = factory.pin_serial(l.profile)                  # "auto" serial port: picked once, here, on the Pi that sends
+                picked[l.index] = p
                 is_mb = mbrun.is_mirrored(p)
                 tr = None if is_mb else factory.make_transport(p, "tester")
                 link = mbrun.make_link(p, "A") if is_mb else None
                 if svc.claims is not None and p["transport"] in ("serial", "goose_l2"):
-                    key = ("serial:" + factory.resolve_serial_port(p["serial"]["port"])) if p["transport"] == "serial" else f"iface:{p['goose']['interface']}"
+                    key = ("serial:" + p["serial"]["port"]) if p["transport"] == "serial" else f"iface:{p['goose']['interface']}"
                     try:
                         svc.claims.claim(key, owner, key.split(":", 1)[1])
                     except PortBusy as e:
@@ -259,30 +262,36 @@ class RunManager:
         gid = None
         try:
             for l in legs:
-                p = l.profile
+                p = l.profile                      # stored as asked ("auto" stays "auto", so running it again picks again)
+                used = picked.get(l.index, p)
                 info = {"label": l.label, "kind": l.kind, "basis": l.basis, "controller": me["name"], "tester": l.tester.label(), "reflector": l.reflector.label()}
-                rid = self.store.create_run(sid, p, l.tester.label(), factory.port_label(p), group_id=gid, leg=info)
+                if p["transport"] == "serial":
+                    info["serial"] = _serial_info(l.profile, used if l.tester.is_self else None, l.far_serial)
+                rid = self.store.create_run(sid, p, l.tester.label(), factory.port_label(used), group_id=gid, leg=info)
                 if gid is None and len(legs) > 1:              # the directions of one test share the id of the first one
                     gid = rid
                     self.store.set_group(rid, gid)
-                self.legs.append(LegRun(l.index, rid, p, None, l))
+                lr_new = LegRun(l.index, rid, used, None, l)
+                lr_new.info = info
+                self.legs.append(lr_new)
             for lr in self.legs:
                 l = lr.leg
                 if l.tester.is_self:
                     tr, link = local[l.index]
 
-                    def build(emit, on_message, on_interval, p=l.profile, tr=tr, link=link):
+                    def build(emit, on_message, on_interval, p=lr.profile, tr=tr, link=link, l=l):
                         if link is not None:
                             far = svc.client(l.reflector) if l.reflector.kind == "peer" else None
                             return mbrun.MirroredRun(p, link, emit, on_message, registry=svc.mb, far_client=far, far_label=l.reflector.label(),
                                                      me_label=svc.me()["name"], on_interval=on_interval)
                         return engine.Tester(p, tr, emit, on_message, on_interval)
-                    netem = (p_iface(l.profile) if l.profile["impairment"] else None)
+                    netem = (p_iface(lr.profile) if lr.profile["impairment"] else None)
                 else:
                     client = svc.client(l.tester)
 
-                    def build(emit, on_message, on_interval, p=l.profile, client=client, n=l.tester):
-                        return RemoteTester(p, client, n.label(), emit, on_message, on_interval, controller=me["name"])
+                    def build(emit, on_message, on_interval, p=l.profile, client=client, n=l.tester, lr=lr):
+                        return RemoteTester(p, client, n.label(), emit, on_message, on_interval, controller=me["name"],
+                                            on_serial=lambda got, lr=lr: self._far_sender_port(lr, got))
                     netem = None
                 self._launch(lr, build, netem=netem, controller=controller or me["name"], multi=len(legs) > 1)
         except Exception as e:
@@ -297,6 +306,12 @@ class RunManager:
         self.state = "running"
         self._watch()
         return self.legs[0].rid
+
+    def _far_sender_port(self, leg: LegRun, got: dict) -> None:
+        """Another Pi sends: it told us which serial port it picked."""
+        if leg.info and leg.info.get("serial") is not None and got.get("port"):
+            leg.info["serial"].update(port=got["port"], auto=bool(got.get("auto")))
+            self.store.set_leg(leg.rid, leg.info)
 
     # ------------------------------------------------------------ one leg
     def _launch(self, leg: LegRun, build, netem: Optional[str], controller: str = "", multi: bool = False) -> None:
@@ -430,6 +445,7 @@ class RunManager:
                 if isinstance(summary, dict) and profile["kind"] == "trip":
                     summary["endpoints"] = self._endpoints(profile, leg, controller)
                     self._radio_tags(profile, summary, wall0)
+                    self._serial_ports(leg, summary)
                     w = path_warning(profile["net"]["peer_host"]) if profile["transport"] in ("udp", "tcp") else None
                     if w:                                          # e.g. the traffic went over the Wi-Fi access point / the management port
                         summary.setdefault("warnings", []).append(w)
@@ -445,6 +461,18 @@ class RunManager:
 
         leg.thread = threading.Thread(target=work, name=f"tester-run-{idx}", daemon=True)
         leg.thread.start()
+
+    def _serial_ports(self, leg: LegRun, summary: dict) -> None:
+        ser = (leg.info or {}).get("serial")
+        if ser is None:
+            return
+        summary["serial_ports"] = dict(ser)
+        here = leg.leg is not None and leg.leg.tester.is_self
+        if here and (summary.get("received") or summary.get("echoed")):
+            try:
+                factory.remember_serial_port(ser["port"])
+            except Exception:  # noqa
+                logging.getLogger("tt").exception("remember serial port")
 
     @staticmethod
     def _endpoints(profile: dict, leg: LegRun, controller: str) -> dict:
@@ -587,6 +615,9 @@ class RunManager:
             elif kind == "generator":
                 g = self.last_gstate or {}
                 asked = _gen_asked_pps(p)
+                ts = g.get("testset")                        # a test set: the end of each step is not a slow sender (its total includes the gaps)
+                if ts and not 2.0 <= (ts.get("step_elapsed_s") or 0) <= (ts.get("step_s") or 0) - 1.5:
+                    asked = 0.0
                 if asked and g.get("tx_pps") is not None and 2.0 <= (g.get("elapsed_s") or 0) <= (g.get("total_s") or 0) - 1.5:
                     i.update(asked_pps=asked, sent_pps=g["tx_pps"], unit="packets/s")
             groups.append(health.assess(i))
@@ -711,6 +742,11 @@ def path_warning(host: str) -> Optional[str]:
         return None
     except Exception:
         return None
+
+
+def _serial_info(asked: dict, used: Optional[dict], far: str) -> dict:
+    """{"port": the sending end's real port, "auto": it was picked automatically, "far_port": the answering end's}. Unknown = ""."""
+    return {"port": used["serial"]["port"] if used else "", "auto": factory.is_auto(asked["serial"]["port"]), "far_port": far or ""}
 
 
 def p_iface(profile: dict) -> str:

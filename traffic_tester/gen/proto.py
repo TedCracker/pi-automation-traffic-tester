@@ -174,6 +174,7 @@ class SeqTracker:
         self.ooo = 0
         self.missing: set = set()
         self.overflow = 0          # gaps too large to remember (always counted as lost)
+        self.max_overflow_gap = 0
 
     def see(self, seq: int) -> int:
         """0 = duplicate, 1 = new highest sequence (in order), 2 = unique but late (reordered)."""
@@ -184,6 +185,7 @@ class SeqTracker:
                     self.missing.update(range(self.max_seq + 1, seq))
                 else:
                     self.overflow += gap
+                    self.max_overflow_gap = max(self.max_overflow_gap, gap)
             self.max_seq = seq
             self.count += 1
             return 1

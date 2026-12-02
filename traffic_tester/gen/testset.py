@@ -24,13 +24,15 @@ def is_testset(profile: dict) -> bool:
 def _target(stream_cfg: dict, rule: dict) -> dict:
     t = stream_cfg.get("target")
     src = t if t else rule
-    return {k: src.get(k) for k in ("max_loss_pct", "max_latency_ms", "latency_percentile", "max_jitter_ms", "min_throughput_mbps")} | {"example": bool(t and t.get("example"))}
+    return {k: src.get(k) for k in ("max_loss_pct", "max_latency_ms", "latency_percentile", "max_jitter_ms", "min_throughput_mbps", "latency_basis",
+                                     "min_availability_pct", "max_outage_ms")} | {"example": bool(t and t.get("example"))}
 
 
 def measures(x: dict) -> dict:
     """The numbers of one application in one step, from the engine's per-stream summary."""
     return {"tx_pkts": x["tx"]["pkts"], "rx_pkts": x["rx"]["unique"], "lost": x["lost"], "loss_pct": x["loss_pct"], "lat_ms": x["lat_ms"], "jitter_ms": x["jitter_ms"],
-            "tx_mbps": x["tx"]["mbps"], "rx_mbps": x["rx"]["mbps"], "warnings": list(x.get("warnings") or [])}
+            "tx_mbps": x["tx"]["mbps"], "rx_mbps": x["rx"]["mbps"], "warnings": list(x.get("warnings") or []), "rtt_ms": x.get("rtt_ms"),
+            "avail": x.get("avail"), "outages": {k: x["outages"][k] for k in ("count", "max_ms", "total_ms", "threshold_ms")} if x.get("outages") else None}
 
 
 def judge(name: str, m: dict, tg: dict) -> List[dict]:
@@ -42,7 +44,16 @@ def judge(name: str, m: dict, tg: dict) -> List[dict]:
         out.append({"key": "loss", "label": "Loss", "limit": ml, "value": v, "unit": "%", "pass": v <= ml, "margin": round(ml - v, 4), "dir": "max",
                     "text": f"{name}: {v:g} % of packets were lost - the limit is {ml:g} %."})
     mlat = tg.get("max_latency_ms")
-    if mlat is not None:
+    if mlat is not None and tg.get("latency_basis") == "half_rtt":
+        pc = tg.get("latency_percentile") or 99
+        key = "max" if pc == 100 else f"p{pc}"
+        v = R.half_rtt(m, key)
+        label = f"One-way est. (RTT/2) {key}"
+        out.append({"key": "latency", "label": label, "limit": mlat, "value": v, "unit": "ms", "pass": None if v is None else v <= mlat,
+                    "margin": None if v is None else round(mlat - v, 3), "dir": "max",
+                    "text": f"{name}: the one-way estimate could not be checked because no round-trip probe came back." if v is None else
+                            f"{name}: one-way estimate (round trip / 2) {key} was {v:g} ms - the limit is {mlat:g} ms."})
+    elif mlat is not None:
         pc = tg.get("latency_percentile") or 99
         key = "max" if pc == 100 else f"p{pc}"
         v = (m.get("lat_ms") or {}).get(key)
@@ -63,6 +74,21 @@ def judge(name: str, m: dict, tg: dict) -> List[dict]:
         v = m["rx_mbps"]
         out.append({"key": "throughput", "label": "Throughput", "limit": mt, "value": v, "unit": "Mb/s", "pass": v >= mt, "margin": round(v - mt, 3), "dir": "min",
                     "text": f"{name}: it carried {v:g} Mb/s - at least {mt:g} Mb/s is required."})
+    ma = tg.get("min_availability_pct")
+    if ma is not None:
+        v = (m.get("avail") or {}).get("availability_pct")
+        out.append({"key": "availability", "label": "Availability", "limit": ma, "value": v, "unit": "%", "pass": None if v is None else v >= ma,
+                    "margin": None if v is None else round(v - ma, 5), "dir": "min",
+                    "text": f"{name}: availability could not be checked (a Pi runs an older version, or nothing was sent)." if v is None else
+                            f"{name}: availability was {v:g} % - at least {ma:g} % is required."})
+    mo = tg.get("max_outage_ms")
+    if mo is not None:
+        o = m.get("outages")
+        v = None if o is None else o["max_ms"]
+        out.append({"key": "outage", "label": "Longest outage", "limit": mo, "value": v, "unit": "ms", "pass": None if v is None else v <= mo,
+                    "margin": None if v is None else round(mo - v, 1), "dir": "max",
+                    "text": f"{name}: outages could not be checked (a Pi runs an older version)." if v is None else
+                            f"{name}: the longest outage was {v:g} ms - the limit (maximum recovery time) is {mo:g} ms."})
     return out
 
 

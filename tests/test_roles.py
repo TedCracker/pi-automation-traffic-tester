@@ -2,7 +2,7 @@
 import collections, os, shutil, subprocess, time
 import pytest
 from traffic_tester import peers as PE, plan as PL, profiles as P, reflector as RF
-from netfix import Pi, free_udp_port, free_tcp_port
+from netfix import Pi, free_udp_port, free_tcp_port, free_udp_and_tcp_port
 
 
 def prof(**kw):
@@ -278,7 +278,7 @@ def test_old_responder_api_still_works(pis):
 
 def test_reflector_default_and_conflict(pis):
     a, = pis("pi1")
-    port = free_udp_port()
+    port = free_udp_and_tcp_port()
     a.st.reflectors.ports = [port]
     a.st.reflectors.start_defaults()
     items = {i["key"]: i for i in a.st.reflectors.status()["items"]}

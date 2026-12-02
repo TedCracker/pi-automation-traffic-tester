@@ -12,6 +12,19 @@ def free_udp_port():
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.bind(("127.0.0.1", 0)); p = s.getsockname()[1]; s.close(); return p
 
 
+def free_udp_and_tcp_port():
+    """A port number free for BOTH protocols (the reflector's defaults need both; a UDP-only check can hand out one whose TCP side is taken)."""
+    for _ in range(100):
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as u, socket.socket(socket.AF_INET, socket.SOCK_STREAM) as t:
+            u.bind(("0.0.0.0", 0))
+            try:
+                t.bind(("0.0.0.0", u.getsockname()[1]))
+            except OSError:
+                continue
+            return u.getsockname()[1]
+    raise RuntimeError("no port free for both UDP and TCP")
+
+
 class Pi:
     def __init__(self, name, password=None):
         self.name, self.port, self.dir = name, free_tcp_port(), tempfile.mkdtemp()

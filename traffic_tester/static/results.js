@@ -1,9 +1,10 @@
 import { $, $$, esc, api, toast, confirmBox, promptBox, tip, ms, num, pct, dur, when, TRANSPORT_NAMES, fitPlot } from './ui.js';
-import { S } from './state.js';
+import { S, serialWords } from './state.js';
 import { barHtml, bindBar, setRefreshTarget } from './refresh.js';
 import { renderCompare, pickState, ensureCompareCss } from './compare.js';
 import { Job } from './job.js';
 import { tsResultHtml } from './tsresult.js';
+import { availHtml } from './avail.js';
 import { radioResultHtml, mountRepeats } from './radioui.js';
 
 let sessions = [], sid = null, plots = [], resRoot = null, runSig = '', curRuns = [];
@@ -181,6 +182,7 @@ async function showRun(id) {
   const up = s.basis === 'up';
   const head = `<div class="card runhead" data-testid="result-header"><div class="row sp"><b style="font-size:1.1rem" data-testid="result-ends-label">${esc(tester)} → ${esc(refl)}</b><span class="tag">${grp.length ? `${grp.length + 1} links` : kindName(ep.kind || lg.kind)}</span></div>
       <p class="muted" style="margin:6px 0 0" data-testid="result-ends-line">Sent from <b>${esc(tester)}</b> to <b>${esc(refl)}</b> · ${grp.length ? `one of ${grp.length + 1} links of this test` : kindName(ep.kind || lg.kind)} · ${up ? 'judged on the one-way delay' : 'judged on the round trip'}${ep.controller ? ` · started from ${esc(ep.controller)}` : ''}${ep.address ? ` · address ${esc(ep.address)}` : ''}</p>
+      ${serialWords(s.serial_ports || lg.serial, tester, refl) ? `<p class="muted" style="margin:4px 0 0" data-testid="result-serial-port">${esc(serialWords(s.serial_ports || lg.serial, tester, refl))}</p>` : ''}
       ${marksLine(s)}</div>`;
   let banner;
   if (r.status === 'failed' || (!v && s.error)) banner = `<div class="banner fail"><div class="big">✕ NO RESULT</div><div>${esc(s.error || 'The test could not run.')}</div></div>`;
@@ -323,7 +325,7 @@ async function showGen(box, r, id) {
     ${pairs.map(x => `<tr data-testid="gen-pair"><td><b>${esc(x.src)} → ${esc(x.dst)}</b></td><td>${x.streams}</td><td>${num(x.tx_pkts)}</td><td>${num(x.rx_pkts)}</td><td ${x.lost ? 'style="color:var(--fail);font-weight:700"' : ''}>${num(x.lost)} (${pct(x.loss_pct)})</td><td>${x.tx_mbps}</td><td>${x.rx_mbps}</td><td>${ms(x.jitter_ms)}</td><td>${x.lat_ms ? ms(x.lat_ms.p50) + ' / ' + ms(x.lat_ms.p99) + ' / ' + ms(x.lat_ms.max) : '–'}</td></tr>`).join('')}</tbody></table></div></div>` : '';
   const rows = (s.streams || []).map(x => `<tr><td><b>${esc(x.name)}</b>${x.warnings.map(w => `<br><small style="color:var(--warn)">${esc(w)}</small>`).join('')}</td><td>${esc(x.type.toUpperCase())}<br><small class="muted">${esc(x.src || '')} → ${esc(x.dst || '')}</small></td><td>${esc(x.size)}</td><td>${x.tx.mbps}</td><td>${x.rx.mbps}</td><td>${num(Math.round(x.rx.pps))}</td><td ${x.lost ? 'style="color:var(--fail);font-weight:700"' : ''}>${pct(x.loss_pct)}</td><td>${x.lat_ms ? ms(x.lat_ms.p50) + ' / ' + ms(x.lat_ms.p99) + ' / ' + ms(x.lat_ms.max) : '–'}</td><td>${ms(x.jitter_ms)}</td><td>${x.rtt_ms ? ms(x.rtt_ms.avg) : '–'}</td><td>${x.rx.dup + x.rx.ooo ? `${x.rx.dup} dup · ${x.rx.ooo} reordered` : '–'}</td></tr>`).join('');
   const tsBlock = s.testset && v ? tsResultHtml(s, { job: r.job, runId: id, name: p.name, when: when(r.started_at), compare: false }) : '';      // a test set: its own result block (verdict, measured against target, alone then together, report)
-  box.innerHTML = `${tsBlock || banner}${testerLine(s.tester)}${marksLine(s)}${vsLine(r)}${tsBlock ? '' : Job.block(r.job)}${pathNote(s)}${s.steps ? '<div id="stepsRes"></div>' : ''}${cards}${clk}${pairTbl}
+  box.innerHTML = `${tsBlock || banner}${testerLine(s.tester)}${marksLine(s)}${vsLine(r)}${tsBlock ? '' : Job.block(r.job)}${pathNote(s)}${s.steps ? '<div id="stepsRes"></div>' : ''}${cards}${clk}${tsBlock ? '' : availHtml(s)}${pairTbl}
     <div class="card"><h2>Streams</h2><div class="scroll"><table><thead><tr><th>Stream</th><th>Type</th><th>Size</th><th>Sent Mb/s</th><th>Received Mb/s</th><th>Packets/s</th><th>Lost</th><th>Delay typical / p99 / slowest</th><th>Jitter ${tip('jitter')}</th><th>Round trip</th><th>Duplicates / order</th></tr></thead><tbody>${rows}</tbody></table></div></div>
     <div class="grid g2"><div class="card"><h2>Throughput per second</h2><div id="gr1" class="chart"></div></div><div class="card"><h2>Delay and jitter per second</h2><div id="gr2" class="chart"></div></div></div>
     <div class="card"><h2>Export</h2><div class="row">${s.steps ? `<a class="btn small" href="/api/runs/${id}/export.csv?kind=steps" download data-testid="steps-csv">Steps (CSV)</a>` : ''}<a class="btn small" href="/api/runs/${id}/export.csv?kind=gen" download>Per second (CSV)</a><a class="btn small" href="/api/runs/${id}/export.json" download>Everything (JSON)</a><a class="btn small" href="/api/report.pdf?run_ids=${id}" download>📄 PDF report</a>${cmpBtns(r)}<button class="btn small ghost" id="delRun">Delete this test</button></div>

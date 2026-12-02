@@ -25,13 +25,15 @@ def test_port_order_usb_then_gpio_uarts_then_acm_then_debug_connector(fake_dev):
     assert by["ttyUSB0"]["usb"] and "FTDI" in by["ttyUSB0"]["label"] and not by["ttyUSB0"]["debug_connector"]
 
 
-def test_auto_prefers_usb_then_gpio_never_debug_first(fake_dev, monkeypatch):
+def test_auto_takes_a_usb_adapter_and_never_the_pis_own_uarts(fake_dev, monkeypatch):
+    """2026-12-02: "auto" = the USB-serial adapter plugged in. The GPIO UARTs and the debug connector (console / Bluetooth) are picked by hand only."""
+    monkeypatch.setattr(factory, "SERIAL_BY_ID_DIR", str(fake_dev / "no-by-id"))
     assert factory.resolve_serial_port("auto").endswith("ttyUSB0")
-    for n in ("ttyUSB0", "ttyACM0"):
-        (fake_dev / n).unlink()
-    assert factory.resolve_serial_port("auto").endswith("ttyAMA0")          # GPIO UART beats the debug connector
-    (fake_dev / "ttyAMA0").unlink(); (fake_dev / "ttyAMA2").unlink()
-    assert factory.resolve_serial_port("auto").endswith("ttyAMA10")          # only the debug connector left: still usable
+    (fake_dev / "ttyUSB0").unlink()
+    assert factory.resolve_serial_port("auto").endswith("ttyACM0")           # a USB CDC adapter is one too
+    (fake_dev / "ttyACM0").unlink()                                          # only ttyAMA0 / ttyAMA2 / ttyAMA10 left
+    with pytest.raises(factory.ConfigError, match="No USB-serial adapter found"):
+        factory.resolve_serial_port("auto")
     assert factory.resolve_serial_port("/dev/ttyAMA3") == "/dev/ttyAMA3"     # explicit choice is never overridden
 
 

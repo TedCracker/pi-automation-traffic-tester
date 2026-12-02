@@ -3,6 +3,7 @@
 A run on Pi A drives its own node directly and Pi B's node over HTTP (see run.py / server.py)."""
 from __future__ import annotations
 
+import errno
 import os
 import select
 import socket
@@ -12,6 +13,7 @@ import threading
 import time
 from typing import Callable, Dict, List, Optional, Tuple
 
+from . import avail as A
 from . import net as N
 from . import proto as P
 
@@ -21,6 +23,22 @@ SOL_PACKET = 263
 
 class GenError(Exception):
     pass
+
+
+# Send errors that mean "the packet could not leave this Pi right now" (cable pulled, interface down, no route, far end rebooting). The sender keeps
+# going and counts the packet as offered and lost, so a run through a failover shows the outage instead of ending in an error.
+NET_DOWN = {errno.ENETDOWN, errno.ENETUNREACH, errno.ENETRESET, errno.ECONNREFUSED, errno.EHOSTDOWN, errno.EHOSTUNREACH, errno.EPERM,
+            errno.EADDRNOTAVAIL, errno.ENODEV, errno.ENXIO}
+
+
+def stream_threshold_s(cfg: dict) -> float:
+    """Silence on this stream longer than this is an outage (N x the send interval, with a floor)."""
+    o = {**A.DEFAULTS, **(cfg.get("avail") or {})}
+    if "rate" not in cfg or "size" not in cfg:           # a bare stream entry (nothing to work the interval out from)
+        return 1.0
+    pps, _ = stream_pps(cfg)
+    iv = A.send_interval_s(pps, max(1, int(cfg.get("burst_packets", 1))), float(cfg.get("burst_gap_ms", 0)) / 1000.0)
+    return A.threshold_s(iv, float(o["outage_intervals"]), float(o["min_gap_ms"]))
 
 
 def _first_wired() -> str:
@@ -116,12 +134,29 @@ class TxStat:
         self.t_end: Optional[float] = None
         self.target_pps = 0.0
         self._last = (0, 0)
+        self.per_s = A.SecCounter()                    # packets offered per second of this Pi's clock
+        self.first_ns: Optional[int] = None
+        self.last_ns: Optional[int] = None
+        self.seq_end = 0                               # the next sequence number that would be sent
+        self.unsent = 0                                # offered while the network was down: never left this Pi
+        self.pauses: List[List[int]] = []              # [from_ns, to_ns] while the stream was switched off
+        self.last_echo: Optional[float] = None
+        self.first_send: Optional[float] = None
+
+    def offered(self, t_tx: int, n: int, seq_end: int) -> None:
+        if self.first_ns is None:
+            self.first_ns, self.first_send = t_tx, time.monotonic()
+        self.last_ns = t_tx
+        self.seq_end = seq_end
+        self.per_s.add(t_tx // 1_000_000_000, n)
 
     def result(self) -> dict:
         dur = max(1e-3, ((self.t_end or time.monotonic()) - (self.t_start or time.monotonic())))
         return {"pkts": self.pkts, "bytes": self.bytes, "err": self.err, "duration_s": round(dur, 3),
                 "target_pps": round(self.target_pps, 1), "achieved_pps": round(self.pkts / dur, 1),
-                "achieved_mbps": round(self.bytes * 8 / dur / 1e6, 3), "rtt": self.rtt.to_dict()}
+                "achieved_mbps": round(self.bytes * 8 / dur / 1e6, 3), "rtt": self.rtt.to_dict(),
+                "per_s": self.per_s.to_wire(), "first_ns": self.first_ns, "last_ns": self.last_ns, "seq_end": self.seq_end, "unsent": self.unsent,
+                "pauses": [list(x) for x in self.pauses]}
 
 
 class RxStat:
@@ -142,6 +177,11 @@ class RxStat:
         self._pcts: Tuple[int, dict] = (-1, {})
         self.drop_every = 0            # test hook (TT_TEST_HOOKS): pretend every Nth packet of this stream never arrived
         self._seen = 0
+        self.per_s = A.SecCounter()                    # unique packets per second of the SENDER's clock
+        self.outages = A.OutageLog()
+        self.thr_s = stream_threshold_s(cfg)
+        self.first_ttx: Optional[int] = None
+        self.last_ttx: Optional[int] = None
 
     def live_pcts(self) -> dict:
         """Delay percentiles so far (microseconds), for a controller that judges a step while the run goes on. Worked out again only when packets arrived."""
@@ -158,10 +198,22 @@ class RxStat:
                 return
         self.pkts += 1
         self.bytes += nbytes
+        prev_seq = self.tr.max_seq
+        fresh = self.tr.see(seq)
         if self.t_first is None:
             self.t_first = now
+        if fresh:
+            if self.t_last is not None and now - self.t_last > self.thr_s:          # nothing arrived for longer than the limit: an outage ends here
+                gap = now - self.t_last
+                self.outages.add({"start_ns": self.last_ttx, "end_ns": t_tx, "at": round(t_rx / 1e9 - gap, 3), "ms": round(gap * 1000.0, 1),
+                                  "lost": max(0, seq - prev_seq - 1)})
+            self.per_s.add(t_tx // 1_000_000_000)
+            if self.first_ttx is None or t_tx < self.first_ttx:
+                self.first_ttx = t_tx
+            if self.last_ttx is None or t_tx > self.last_ttx:
+                self.last_ttx = t_tx
         self.t_last = now
-        if self.tr.see(seq):                           # not a duplicate: counts for delay and (in arrival order) jitter
+        if fresh:                                      # not a duplicate: counts for delay and (in arrival order) jitter
             transit = t_rx - t_tx
             lat = transit // 1000
             if lat < 0:
@@ -184,7 +236,9 @@ class RxStat:
                 "lost_gap": t.lost_so_far, "duration_s": round(dur, 3),
                 "lat": self.hist.to_dict(),
                 "jitter_us": round(self.Jsum / self.Jn / 1000.0, 1) if self.Jn else None,
-                "jitter_max_us": round(self.Jmax / 1000.0, 1)}
+                "jitter_max_us": round(self.Jmax / 1000.0, 1),
+                "per_s": self.per_s.to_wire(), "outages": self.outages.to_dict(), "first_ttx_ns": self.first_ttx, "last_ttx_ns": self.last_ttx,
+                "top_seq": t.max_seq, "longest_loss": A.longest_run(t.missing, t.max_overflow_gap)}
 
 
 # ------------------------------------------------------------------ sender
@@ -270,6 +324,7 @@ class Sender(threading.Thread):
             if self.cfg["type"] != "tcp" and self.echo_every:
                 threading.Thread(target=self._reply_reader, daemon=True).start() if self.cfg["type"] == "udp" else None
             seq, ti = 0, 0
+            off_since = 0
             nxt = time.perf_counter()
             round_n = self.burst if self.burst > 1 else self.batch_n    # a burst larger than one batch goes out as several batches back to back
             per_round = round_n / self.pps
@@ -279,9 +334,14 @@ class Sender(threading.Thread):
                 if limit is not None and seq >= limit:
                     break
                 if self.paused.is_set():                   # switched off: stay quiet, and do not burst to catch up when it is switched on again
+                    if not off_since:
+                        off_since = st.last_ns or time.time_ns()
                     time.sleep(0.05)
                     nxt = time.perf_counter()
                     continue
+                if off_since:
+                    st.pauses.append([off_since + 1, time.time_ns()])
+                    off_since = 0
                 todo = round_n if limit is None else min(round_n, limit - seq)
                 while todo > 0:
                     n = min(self.batch_n, todo)
@@ -302,6 +362,8 @@ class Sender(threading.Thread):
             self.error = f"{type(e).__name__}: {e}"
         finally:
             st.t_end = time.monotonic()
+            if self.paused.is_set() and st.last_ns:
+                st.pauses.append([st.last_ns + 1, time.time_ns()])
             self.done.set()
             if self.cfg["type"] == "tcp":
                 try:
@@ -329,6 +391,7 @@ class Sender(threading.Thread):
                 raise
             self.stat.pkts += n
             self.stat.bytes += off
+            self.stat.offered(t_tx, n, seq + n)
             return seq + n, ti
         bufs = self.tx.bufs
         every = self.echo_every
@@ -351,7 +414,16 @@ class Sender(threading.Thread):
                 self.stat.err += n
                 time.sleep(0.001)
                 return seq + n, ti
+            if e.errno in NET_DOWN:                       # the network is down: offered and lost, keep sending
+                self.stat.pkts += n
+                self.stat.bytes += total
+                self.stat.unsent += n
+                self.stat.offered(t_tx, n, seq + n)
+                time.sleep(0.001)
+                return seq + n, ti
             raise
+        if sent:
+            self.stat.offered(t_tx, sent, seq + n)
         self.stat.pkts += sent
         self.stat.bytes += total if sent == n else total * sent // n
         if sent < n:
@@ -374,6 +446,7 @@ class Sender(threading.Thread):
                 v = max(0, (t_rx - h[4]) // 1000)
                 self.stat.rtt.add(v)
                 self.stat.rtt_sec.add(v)
+                self.stat.last_echo = time.monotonic()
 
     def stop(self) -> None:
         self.stop_evt.set()
@@ -442,7 +515,13 @@ class RxSocket(threading.Thread):
             r, _, _ = select.select([fd], [], [], 0.1)
             if not r:
                 continue
-            n = rx.recv(fd)
+            try:
+                n = rx.recv(fd)
+            except OSError as e:
+                if e.errno not in NET_DOWN:
+                    raise
+                time.sleep(0.05)                            # the port went down (cable pulled): keep listening for it to come back
+                continue
             if not n:
                 continue
             t_rx = time.time_ns()
@@ -467,6 +546,7 @@ class RxSocket(threading.Thread):
                         v = max(0, (t_rx - t_tx) // 1000)
                         tx.rtt.add(v)
                         tx.rtt_sec.add(v)
+                        tx.last_echo = now
                     continue
                 st = sinks.get(sid)
                 if st is None:
@@ -565,6 +645,8 @@ class Node:
         self.txs: Dict[int, TxStat] = {}
         self.rows: List[dict] = []
         self.t0: Optional[float] = None
+        self.row_s = 1
+        self.planned_s = 0.0
         self.tick_thread: Optional[threading.Thread] = None
         self.tick_stop = threading.Event()
         self.active = False
@@ -595,6 +677,10 @@ class Node:
             self.tick_thread = threading.Thread(target=self._tick, args=(self.tick_stop,), name="gen-tick", daemon=True)
             self.tick_thread.start()
 
+    def _note_length(self, s: dict) -> None:
+        self.row_s = max(self.row_s, int(s.get("row_s") or 1))
+        self.planned_s = max(self.planned_s, float(s.get("duration_s") or 0))
+
     def rx_start(self, rx_streams: List[dict], iface: str = "auto") -> None:
         with self.lock:
             if self.active and self.senders:
@@ -603,6 +689,7 @@ class Node:
             new = []
             try:
                 for s in rx_streams:
+                    self._note_length(s)
                     self.rxs[s["id"]] = RxStat(s)
                     self.rxs[s["id"]].drop_every = _test_drop(s["id"])
                     key = ("l2", int(s.get("ethertype", 0x88B5))) if s["type"] == "l2" else ("ip", int(s.get("ip_proto", 253))) if s["type"] == "ip" else (s["type"], int(s["dst_port"]))
@@ -628,6 +715,7 @@ class Node:
             new_rx, new_tx = [], []
             try:
                 for s in tx_streams:
+                    self._note_length(s)
                     self.txs[s["id"]] = TxStat(s)
                     if s.get("rtt_probe_pps") and s["type"] in ("l2", "ip"):      # raw echo replies come back as raw frames
                         key = ("l2", int(s.get("ethertype", 0x88B5))) if s["type"] == "l2" else ("ip", int(s.get("ip_proto", 253)))
@@ -724,16 +812,20 @@ class Node:
 
     # -- per-second rows
     def _tick(self, stop_evt: threading.Event) -> None:     # its own event: reset() swaps self.tick_stop for the next run
+        n = 0
         while not stop_evt.wait(1.0):
-            self._snapshot()
+            n += 1
+            if n % self.row_s == 0:
+                self._snapshot()
 
     def _snapshot(self) -> None:
         if self.t0 is None:
             return
         t = int(max(0.0, time.monotonic() - self.t0) + 0.5)
+        k = self.row_s                                  # a row over several seconds holds the per-second average, so charts keep their scale
         for sid, tx in self.txs.items():
             lp, lb = tx._last
-            row = {"t": t, "stream": sid, "dir": "tx", "pkts": tx.pkts - lp, "bytes": tx.bytes - lb, "rtt_avg_us": (tx.rtt_sec.sum // tx.rtt_sec.n) if tx.rtt_sec.n else None,
+            row = {"t": t, "stream": sid, "dir": "tx", "pkts": round((tx.pkts - lp) / k), "bytes": round((tx.bytes - lb) / k), "rtt_avg_us": (tx.rtt_sec.sum // tx.rtt_sec.n) if tx.rtt_sec.n else None,
                    "lost_cum": None, "lat_avg_us": None, "lat_p95_us": None, "lat_max_us": None, "jitter_us": None}
             tx._last = (tx.pkts, tx.bytes)
             tx.rtt_sec = P.Hist()
@@ -741,12 +833,29 @@ class Node:
         for sid, rx in self.rxs.items():
             lp, lb = rx._last
             sec, rx.sec = rx.sec, P.Hist()
-            row = {"t": t, "stream": sid, "dir": "rx", "pkts": rx.pkts - lp, "bytes": rx.bytes - lb, "rtt_avg_us": None, "lost_cum": rx.tr.lost_so_far,
+            row = {"t": t, "stream": sid, "dir": "rx", "pkts": round((rx.pkts - lp) / k), "bytes": round((rx.bytes - lb) / k), "rtt_avg_us": None, "lost_cum": rx.tr.lost_so_far,
                    "lat_avg_us": (sec.sum // sec.n) if sec.n else None, "lat_p95_us": sec.pct(95), "lat_max_us": sec.max, "jitter_us": round(rx.J / 1000.0, 1) if rx.prev_transit is not None else None}
             rx._last = (rx.pkts, rx.bytes)
             self.rows.append(row)
 
+    def _live_rx(self, v: RxStat, now: float) -> dict:
+        quiet = (now - v.t_last) if v.t_last is not None else None
+        return {"pkts": v.pkts, "bytes": v.bytes, "unique": v.tr.count, "lost": v.tr.lost_so_far, **v.live_pcts(),
+                "down_s": round(quiet, 1) if quiet is not None and quiet > v.thr_s else None,
+                "outages": v.outages.count, "max_outage_ms": round(v.outages.max_ms, 1), "outage_ms": round(v.outages.total_ms, 1)}
+
+    def _live_tx(self, v: TxStat, now: float) -> dict:
+        # the sender's own view (no word from the far end needed): how long the echo probes have gone unanswered
+        silent = None
+        probe = float(v.cfg.get("rtt_probe_pps") or 0)
+        if probe > 0 and v.cfg.get("type") != "tcp" and v.first_send is not None:
+            q = now - (v.last_echo if v.last_echo is not None else v.first_send)
+            if q > max(1.5, 3.0 / probe):
+                silent = round(q, 1)
+        return {"pkts": v.pkts, "bytes": v.bytes, "err": v.err, "echo_silent_s": silent}
+
     def live(self, since: int = 0) -> dict:
+        now = time.monotonic()
         return {"active": self.active, "rows": self.rows[since:], "n_rows": len(self.rows), "done": self.senders_done(), "errors": self.errors(),
-                "tx": {str(k): {"pkts": v.pkts, "bytes": v.bytes, "err": v.err} for k, v in self.txs.items()},
-                "rx": {str(k): {"pkts": v.pkts, "bytes": v.bytes, "unique": v.tr.count, "lost": v.tr.lost_so_far, **v.live_pcts()} for k, v in self.rxs.items()}}
+                "tx": {str(k): self._live_tx(v, now) for k, v in self.txs.items()},
+                "rx": {str(k): self._live_rx(v, now) for k, v in self.rxs.items()}}

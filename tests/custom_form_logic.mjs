@@ -44,12 +44,12 @@ c = mk('  Spaces  '); c.p.builtin = true; const prof = C.toProfile(c); assert.eq
 // editing keeps fields the form does not show (nothing is lost on re-save)
 const e = C.editDraft({ id: 9, ...lim.defaults, name: 'E', gen: { a: 1 }, goose: { ...lim.defaults.goose, appid_a: 77 }, interval_ms: 25, duration_s: 7200 });
 assert.equal(e.id, 9); assert.equal(e.ui.lenUnit, 'hours'); assert.equal(e.ui.len, 2); assert.equal(C.toProfile(e).goose.appid_a, 77); assert.deepEqual(C.toProfile(e).gen, { a: 1 });
-// Mirrored Bits over serial defaults to 38400 baud; the plain serial test stays at 19200; a speed the user set (or a saved test) is never changed
+// Serial tests default to 38400 baud, plain and Mirrored Bits (2026-12-02); a speed the user set (or a saved test) is never changed
 {
   const d = mk(); d.p.transport = 'serial'; C.derive(d);
-  assert.equal(d.p.serial.baud, 19200, 'plain serial test: 19200');
+  assert.equal(d.p.serial.baud, 38400, 'plain serial test: 38400');
   d.p.mode = 'mirrored'; C.derive(d); assert.equal(d.p.serial.baud, 38400, 'Mirrored Bits over serial: 38400');
-  d.p.mode = 'echo'; C.derive(d); assert.equal(d.p.serial.baud, 19200, 'back to the plain test: 19200 again');
+  d.p.mode = 'echo'; C.derive(d); assert.equal(d.p.serial.baud, 38400, 'back to the plain test: 38400');
   d.p.mode = 'mirrored'; d.p.transport = 'udp'; C.derive(d); assert.equal(d.p.mirrored.rate_baud, 19200, 'UDP Mirrored Bits keeps its own rate');
   d.p.transport = 'serial'; C.derive(d); assert.equal(d.p.serial.baud, 38400, 'switching the link to serial in Mirrored Bits mode: 38400');
   const u = mk(); u.p.transport = 'serial'; u.p.mode = 'mirrored'; C.derive(u);
@@ -64,7 +64,7 @@ console.log('custom form logic: all assertions passed');
 // a half-typed value in a link type that is not chosen must not block saving (it goes back to the default)
 { const d = mk(); d.p.serial.baud = 100; d.p.net.port = 99999; d.p.transport = 'serial'; const q = C.toProfile(d);
   assert.equal(q.serial.baud, 100); assert.equal(q.net.port, 20500);          // active group untouched, inactive one repaired
-  d.p.transport = 'udp'; const u = C.toProfile(d); assert.equal(u.serial.baud, 19200); assert.equal(u.net.port, 99999); }
+  d.p.transport = 'udp'; const u = C.toProfile(d); assert.equal(u.serial.baud, 38400); assert.equal(u.net.port, 99999); }
 console.log('hidden-settings repair ok');
 
 // ---- Mirrored Bits mode (1.1.3): no send rate, its own fields and sentence; saving an echo test repairs a half-typed mirrored value

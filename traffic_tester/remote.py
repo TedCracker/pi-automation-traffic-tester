@@ -17,10 +17,12 @@ class RemoteTester:
     LOST_GRACE_S = 20.0           # the other Pi may be unreachable this long after the test should have ended before the run is given up
 
     def __init__(self, profile: dict, client: PeerClient, name: str, emit: Callable[[dict], None] = lambda e: None,
-                 on_message: Callable[[dict], None] = lambda r: None, on_interval: Callable[[dict], None] = lambda r: None, controller: str = ""):
+                 on_message: Callable[[dict], None] = lambda r: None, on_interval: Callable[[dict], None] = lambda r: None, controller: str = "",
+                 on_serial: Callable[[dict], None] = lambda d: None):
         self.p, self.client, self.name = profile, client, name
         self.emit, self.on_message, self.on_interval = emit, on_message, on_interval
         self.controller = controller
+        self.on_serial = on_serial
         self.stop_evt = threading.Event()
         self.status = "created"
         self.error: Optional[str] = None
@@ -41,6 +43,8 @@ class RemoteTester:
         try:
             r = self.client.post("/api/runs", {"profile": self.p, "managed": True, "controller": self.controller}, timeout=15)
             self.rid = r["run_id"]
+            if r.get("serial"):                              # the port that Pi picked (an older app does not say)
+                self.on_serial(r["serial"])
             self.status = "running"
             if self.stop_evt.is_set():                       # Stop was pressed while the start request was on its way: pass it on now
                 self.stop()

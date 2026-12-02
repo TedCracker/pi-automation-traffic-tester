@@ -7,6 +7,7 @@ import { loadPeers } from './endpoints.js';
 import { openNewTest, newTestOpen, closeNewTest } from './newtest.js';
 import { Job } from './job.js';
 import { setLoaded, loadedProfile } from './transport.js';
+import { baselineCardHtml, openBaseline } from './baseline.js';
 
 let goNext = () => { };
 
@@ -28,6 +29,7 @@ export async function renderSetup(root, onStart) {
 
 function listClick(ev, root) {
   if (newTestOpen()) return;                            // the form handles its own taps (data-nt)
+  if (ev.target.closest('[data-baseline]')) return openBaseline(goNext);
   const a = ev.target.closest('[data-act]'); if (!a) return;
   if (a.classList.contains('pcard') && ev.target.closest('details.more')) return;       // the ⋮ button itself is not a tap on the card
   const act = a.dataset.act, id = +a.dataset.id;
@@ -38,7 +40,7 @@ function listClick(ev, root) {
 const WIDE = matchMedia('(min-width:701px)');            // wide screens show Delete / Hide as clear buttons; phones keep them in the ⋮ menu (one place only, never both)
 const trips = () => S.profiles.filter(p => !p.kind || p.kind === 'trip' || isTestset(p));          // the Tests list: trip tests and test sets
 // Test sets in groups (docs/design/UX-INSTRUMENT-FABLE.md 5.2): DA, FAN, Link basics, My tests. A test set names its own group; the older trip tests fall into the group they belong to.
-const GROUPS = [['da', 'DA · distribution automation'], ['fan', 'FAN · many apps, one link'], ['link', 'Link basics'], ['mine', 'My tests']];
+const GROUPS = [['da', 'DA · distribution automation'], ['fan', 'FAN · many apps, one link'], ['fit', 'Fitness for purpose · can this network carry it?'], ['link', 'Link basics'], ['mine', 'My tests']];
 const groupOf = p => isTestset(p) ? (p.builtin ? p.gen.testset.group : 'mine') : !p.builtin ? 'mine' : /^(DER|GOOSE|Mirrored|Recloser)/i.test(p.name) ? 'da' : /^FAN/i.test(p.name) ? 'fan' : 'link';
 const tsLine = p => { const n = p.gen.streams.filter(s => s.enabled !== false).length, t = p.gen.testset; return `${n} application${n === 1 ? '' : 's'} · ${t.alone && n > 1 ? 'alone, then together' : 'together'}${t.fill ? ', plus fill' : ''} · ${dur(p.gen.duration_s)}${(t.lengths || []).length ? ' (length is a choice)' : ''}`; };
 const kindLine = p => isTestset(p) ? tsLine(p) : `${p.mode === 'mirrored' ? 'Mirrored Bits mode' : TRANSPORT_NAMES[p.transport]} · ${p.mode === 'mirrored' ? (p.transport === 'serial' ? p.serial.baud : p.mirrored.rate_baud) + ' baud · test bit every ' + p.mirrored.trip_every_s + ' s' : p.interval_ms + ' ms'} · ${dur(p.duration_s)} · limit ${p.threshold_ms} ms`;
@@ -71,7 +73,7 @@ function drawStep() {
   body.innerHTML = `<div class="listhead"><h1 style="margin:0">Tests</h1>
       <button type="button" class="btn primary big" data-act="create" data-testid="setup-create-custom-test" aria-label="＋ New test" title="Choose the port, the protocol and where to send: one page">＋ New test</button></div>
     <p class="sub">▶ Run opens a test ready to start. Tap a card to read what it checks. ＋ New test builds your own in four rows: Port, Protocol, From → To, Traffic.</p>
-    ${shown.length ? `<div id="testGrid">${GROUPS.map(([k, t]) => { const l = shown.filter(p => groupOf(p) === k); return l.length ? `<h3 class="grp" data-testid="tests-group-${k}">${t}</h3><div class="grid g3">${l.map((p, i) => tcardHtml(p, i, l)).join('')}</div>` : ''; }).join('')}</div>` : '<div class="card empty"><p>No tests in your list. Tap <b>＋ New test</b>, or show the hidden ones below.</p></div>'}
+    ${shown.length ? `<div id="testGrid">${GROUPS.map(([k, t]) => { const l = shown.filter(p => groupOf(p) === k), set = k === 'link' ? baselineCardHtml() : ''; return l.length || set ? `<h3 class="grp" data-testid="tests-group-${k}">${t}</h3><div class="grid g3">${set}${l.map((p, i) => tcardHtml(p, i, l)).join('')}</div>` : ''; }).join('')}</div>` : '<div class="card empty"><p>No tests in your list. Tap <b>＋ New test</b>, or show the hidden ones below.</p></div>'}
     ${hid.length ? `<details class="hidden-tests card" id="hiddenTests" ${S.wizard.hiddenOpen ? 'open' : ''}><summary>Show hidden tests (${hid.length})</summary>
       ${hid.map(p => `<div class="hrow"><span><b>${esc(p.name)}</b> <span class="muted">· ${p.builtin ? 'built-in' : 'mine'}</span></span><button type="button" class="btn small" data-act="unhide" data-id="${p.id}">Show again</button></div>`).join('')}
       <div class="row" style="margin-top:10px"><button type="button" class="btn small" data-act="restoreAll">Restore all hidden tests</button></div></details>` : ''}
@@ -181,15 +183,17 @@ function rename(id, root, a) {
   inp.onclick = e => e.stopPropagation();
 }
 // Tapping a test opens a plain-English panel: what it tests, how it works, what you need, what "pass" means, typical use. Built-in tests carry their text in the app (one source, also used by the AI guide).
+const SECTIONS = [['what', 'What it tests'], ['how', 'How it works'], ['need', 'What you need'], ['pass_means', 'What “pass” means'], ['typical', 'Typical use']];
+const five = i => SECTIONS.map(([k, t]) => `<h3>${t}</h3><p>${esc(i[k])}</p>`).join('');
 export function infoBody(p) {
   if (isTestset(p)) {
-    const t = p.gen.testset, rows = p.gen.streams.map(s => { const g = s.target || {}; return `<li><b>${esc(s.name)}</b> <span class="muted">${esc([g.max_latency_ms != null ? `latency ≤ ${g.max_latency_ms} ms` : '', g.max_loss_pct != null ? `loss ≤ ${g.max_loss_pct} %` : '', g.max_jitter_ms != null ? `jitter ≤ ${g.max_jitter_ms} ms` : '', g.min_throughput_mbps ? `at least ${g.min_throughput_mbps} Mb/s` : ''].filter(Boolean).join(' · '))}</span></li>`; }).join('');
-    return `<p><span class="tag ${p.builtin ? 'preset' : ''}">${p.builtin ? 'Built-in' : 'Mine'}</span> <span class="muted">${esc(tsLine(p))}</span></p><h3>What it tests</h3><p>${esc(p.description)}</p><h3>The applications and their targets</h3><ul>${rows}</ul>
+    const t = p.gen.testset, rows = p.gen.streams.map(s => { const g = s.target || {}; return `<li><b>${esc(s.name)}</b> <span class="muted">${esc([g.max_latency_ms != null ? `latency ≤ ${g.max_latency_ms} ms` : '', g.max_loss_pct != null ? `loss ≤ ${g.max_loss_pct} %` : '', g.max_jitter_ms != null ? `jitter ≤ ${g.max_jitter_ms} ms` : '', g.min_throughput_mbps ? `at least ${g.min_throughput_mbps} Mb/s` : '', g.min_availability_pct != null ? `available ≥ ${g.min_availability_pct} %` : '', g.max_outage_ms != null ? `longest outage ≤ ${g.max_outage_ms} ms` : '', g.latency_basis === 'half_rtt' && g.max_latency_ms != null ? 'latency = one-way est. (RTT/2)' : ''].filter(Boolean).join(' · '))}</span></li>`; }).join('');
+    const tag = `<p><span class="tag ${p.builtin ? 'preset' : ''}">${p.builtin ? 'Built-in' : 'Mine'}</span> <span class="muted">${esc(tsLine(p))}</span></p>`;
+    if (p.info && !p.edited) return tag + five(p.info) + `<h3>The applications and their targets</h3><ul>${rows}</ul><p class="muted">The targets are example values. Edit any of them on the test page.</p>`;
+    return tag + `<h3>What it tests</h3><p>${esc(p.description)}</p><h3>The applications and their targets</h3><ul>${rows}</ul>
       <h3>How it runs</h3><p>${t.alone ? `Each application runs alone for ${t.alone_s} s (not judged), then ` : ''}all of them run together for the length you choose (judged against each target)${t.fill ? `, then once more with ${t.fill_mbps} Mb/s of fill traffic (shown, not judged)` : ''}. One result, one report.</p>
       <p class="muted">The targets are example values, not from a standard. Edit any of them on the test page.</p>`;
   }
-  const secs = [['what', 'What it tests'], ['how', 'How it works'], ['need', 'What you need'], ['pass_means', 'What “pass” means'], ['typical', 'Typical use']];
-  const five = i => secs.map(([k, t]) => `<h3>${t}</h3><p>${esc(i[k])}</p>`).join('');
   const tags = `<p><span class="tag ${p.builtin ? 'preset' : ''}">${p.builtin ? 'Built-in' : 'Mine'}</span> ${p.edited ? '<span class="tag edited">Edited</span> ' : ''}<span class="muted">${esc(kindLine(p))}</span></p>`;
   if (p.info && !p.edited) return tags + five(p.info);
   const own = p.description ? `<h3>About this test</h3><p>${esc(p.description)}</p>` : '<p class="muted">No description yet. Tap Edit and describe what this test is for.</p>';

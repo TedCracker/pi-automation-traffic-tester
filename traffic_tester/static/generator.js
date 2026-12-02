@@ -5,6 +5,7 @@ import { EP, loadPeers, peerOf, optionsFor, valueOfEp, epFromValue, TYPED, addPi
 import { mountWifi } from './wifi.js';
 import { Steps } from './steps.js';
 import { markPlugin } from './results.js';
+import { availHtml, linkDownHtml } from './avail.js';
 
 const TYPES = { udp: 'UDP', tcp: 'TCP', ip: 'Raw IP', l2: 'Raw Ethernet (Layer 2)' };
 const TYPE_TIP = 'UDP / TCP are normal traffic. Raw IP sends your own IP protocol number. Raw Ethernet sends bare frames (needs both Pis on the same Layer-2 network).';
@@ -271,6 +272,8 @@ function settingsHtml() {
       ${field('…measured at', sel('data-rule="latency_percentile" data-t="num"', [[50, 'Typical (p50)'], [95, 'p95'], [99, 'p99 (recommended)'], [100, 'Slowest (max)']], r.latency_percentile), 'p99')}
       ${field('Jitter must be under (ms)', inp('data-rule="max_jitter_ms"', r.max_jitter_ms, 'number', 'step="any" min="0" placeholder="no limit"'), 'jitter')}
       ${field('Throughput at least (Mb/s)', inp('data-rule="min_throughput_mbps"', r.min_throughput_mbps, 'number', 'step="any" min="0" placeholder="no limit"'), 'Total received rate across all streams.')}
+      ${stepsOn ? '' : field('Availability at least (%)', inp('data-rule="min_availability_pct"', r.min_availability_pct, 'number', 'step="any" min="0" max="100" placeholder="no limit"'), 'Share of the time that was not unavailable. Unavailable time starts after 10 seconds in a row that each lose 30 % or more.')}
+      ${stepsOn ? '' : field('Longest outage under (ms)', inp('data-rule="max_outage_ms"', r.max_outage_ms, 'number', 'step="any" min="1" placeholder="no limit"'), 'Maximum recovery time: the longest time in which nothing arrived.')}
     </div></div></div>
   <details class="panel gpis" open data-testid="gen-pis"><summary data-testid="gen-pis-summary"><span>Pis and link</span><small data-testid="gen-pis-count" role="status">${EP.loaded ? (EP.peers.length ? `${EP.peers.length} other Pi${EP.peers.length > 1 ? 's' : ''} on this network` : 'No other Pi found yet') : 'Looking for other Pis…'}</small></summary><div class="pbody">
     <p class="muted">Each stream picks where it starts (From) and where it ends (To). Pis on this network appear in the lists by themselves; a Pi that does not show up can be added by its IP address.</p>
@@ -425,7 +428,7 @@ const PAL = ['#0f766e', '#2563eb', '#d97706', '#9333ea', '#dc2626', '#0891b2', '
 function liveHtml() {
   return `${stateBar('RUNNING', 'you can leave this page; it keeps going')}<div id="lampLine" data-testid="run-lamp"></div>
   <div class="gtiles" data-testid="gen-tiles"><div><small>TX frames</small><b id="gTx">–</b><span id="gTxs"></span></div><div><small>RX frames</small><b id="gRx">–</b><span id="gRxs"></span></div><div><small>Lost</small><b id="gLost">–</b><span id="gLosts"></span></div><div><small>RX rate</small><b id="gRate">–</b><span>Mb/s</span></div></div>
-  <div id="gStepsLive" data-testid="gen-steps-live"></div>
+  <div id="gDown"></div><div id="gStepsLive" data-testid="gen-steps-live"></div>
   <div class="panel"><header><span>RX rate per stream</span><small id="gLeg1"></small></header><div id="gC1" class="chart"></div></div>
   <div class="panel"><header><span>Delay per stream</span><small id="gLeg2">ms, one-way</small></header><div id="gC2" class="chart"></div></div>`;
 }
@@ -447,6 +450,7 @@ function liveUpdate() {
   const g = S.gen, e = g.last; if (!e || !$('#gTx')) return;
   if ($('#gRows')) { syncRows(rowsHtml(rowsView())); const nt = $('#gNote'); if (nt) nt.textContent = e.cleared_s != null ? `counters since clear at ${dur(e.cleared_s)}` : 'counters since the start'; }
   setStateBar(e.elapsed_s, e.total_s);
+  if ($('#gDown')) $('#gDown').innerHTML = linkDownHtml(e, ((S.live.profile && S.live.profile.gen) || G.p.gen).streams.filter(x => x.enabled !== false));
   if (e.steps || $('#gStepsLive').firstChild) Steps.live($('#gStepsLive'), e);
   const sm = e.sum || { tx_pkts: e.tx_pkts, rx_pkts: e.rx_pkts, lost: e.lost, rx_mbps: e.rx_mbps, loss_pct: 0 };
   $('#gTx').textContent = num(sm.tx_pkts); $('#gTxs').textContent = `${num(e.tx_pps)} /s`;
@@ -465,5 +469,6 @@ function resultHtml() {
   <div class="row" style="margin-bottom:16px"><button class="btn primary" data-act="results">See full results →</button><button class="btn" data-act="again">Run another</button></div>`;
   return `<div class="banner ${v.pass ? 'pass' : 'fail'}"><div class="big">${v.pass ? '✓ PASS' : '✕ FAIL'}</div><div><b>${v.pass ? 'The link carried this traffic within your limits.' : 'The link did not meet your limits.'}</b>${d.status === 'stopped' ? ' <small>(stopped early)</small>' : ''}${v.reasons.length ? '<ul>' + v.reasons.map(r => `<li>${esc(r)}</li>`).join('') + '</ul>' : ''}</div></div>
   <div class="grid g4" style="margin-bottom:12px"><div class="stat"><small>Sent</small><b>${t.tx_mbps}</b><span>Mb/s · ${num(t.tx_pkts)} packets</span></div><div class="stat"><small>Received</small><b>${t.rx_mbps}</b><span>Mb/s · ${num(t.rx_pkts)} packets</span></div><div class="stat ${t.lost ? 'bad' : 'good'}"><small>Lost</small><b>${num(t.lost)}</b><span>${pct(t.loss_pct)}</span></div><div class="stat"><small>Delay p99</small><b>${t.lat_ms ? ms(t.lat_ms.p99) : 'n/a'}</b><span>${t.lat_ms ? 'one-way' : 'clocks not synced'}</span></div></div>
+  ${availHtml(s)}
   <div class="row" style="margin-bottom:16px"><button class="btn primary" data-act="results">See full results →</button><button class="btn" data-act="again">Run another</button></div>`;
 }

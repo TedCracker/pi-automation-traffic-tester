@@ -125,7 +125,7 @@ You usually do not need the address: `http://pi1.local:8080` works on most netwo
 
 1. Install the second Pi the same way, with a **different name**. Plug both Pis into the same network (or the same switch), or join them over the Pi hotspot. They find each other automatically (the other Pi shows up in the app; the full list is in **Settings**). If your network blocks that, use **Add a Pi by IP address** there.
 2. Open **Tests**, pick **Quick link check**, press **▶ Run**, choose the other Pi, then press **Start**. The **Run** page shows live numbers and a chart, then a verdict (pass/fail). Everything is kept under **Results**.
-3. First time with a new serial cable? Run **Back-to-back baseline** with a null-modem cable between the two Pis to see how much delay the Pis and adapters add by themselves.
+3. Before the Pis go on the network, join them with an Ethernet cable and a null-modem cable and run **Ethernet + serial baseline** (Tests → Link basics), then Save as baseline. For the serial cable alone, **Back-to-back baseline** with a null-modem cable between the two Pis to see how much delay the Pis and adapters add by themselves.
 
 ## Optional: Tailscale (reach the Pis from anywhere)
 

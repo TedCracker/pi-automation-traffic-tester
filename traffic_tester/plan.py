@@ -55,6 +55,7 @@ class Leg:
     reflect: Optional[dict]       # what the reflecting end must be running (None = nothing to set up: an address we cannot control)
     basis: str = "rtt"            # what pass/fail is judged on: "rtt" or "up" (one-way delay tester -> reflector)
     data_host: str = ""
+    far_serial: str = ""          # serial tests: the port the answering end really opened (it picks it itself when set to "auto")
 
     def meta(self) -> dict:
         return {"label": self.label, "kind": self.kind, "index": self.index, "source": self.tester.label(), "dest": self.reflector.label(),
@@ -96,7 +97,7 @@ def node_for(ep: dict, ctx: Context, what: str) -> Node:
     if p is not None:
         if p["id"] == me["id"]:
             return Node("self", id=str(me["id"]), name=str(me["name"]), host="127.0.0.1", ips=list(me.get("ips") or []))
-        typed = host if (host and not pi and host != p["host"]) else ""
+        typed = host if (host and (ep.get("exact") or (not pi and host != p["host"]))) else ""
         return Node("peer", id=p["id"], name=p["name"], host=p["host"], port=p.get("port", PE.DEFAULT_PORT), ips=list(p.get("ips") or [p["host"]]), peer=p, data_host=typed)
     if pi and not host:
         raise PlanError(f"{what} '{ep.get('name') or pi}' is not in your list of Pis. Open Settings → Pis on this network to add it, or pick another.")

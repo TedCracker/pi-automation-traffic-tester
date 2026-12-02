@@ -1,10 +1,9 @@
 """Spec section 10: the six acceptance tests, each automated, each on the in-process back-to-back pair AND on a socat pty pair (the real
 serial code path: termios PARMRK markers, select/read, write).  #6 uses the in-app injector at +50 ms fixed latency, 0 jitter."""
-import time
-
 import pytest
 
-from mbfix import Chan, Socat, run_pair, wait_for
+from mbfix import Chan, Socat, run_loop, run_pair, wait_for
+from mbfix import monotonic
 from traffic_tester.mbemu import get_codec
 from traffic_tester.mbemu.links import InternalLink, MBSerialLink
 
@@ -29,7 +28,7 @@ def test_1_toggle_tmb_at_a_shows_up_as_rmb_at_b_within_message_time_plus_pu(chan
     res = {}
 
     def flip(a, b):
-        t0 = time.monotonic()
+        t0 = monotonic()
         a.set_tmb(2, 1)                                    # TMB3 at A
         res["dt"] = wait_for(lambda: b.rx.state[2] == 1, 2.0)
         res["t_flip"] = t0
@@ -83,10 +82,9 @@ def test_3b_loopback_own_tx_id_is_rejected_and_flagged():
             sc = None
             la = InternalLink()
             la.peer = la                                              # A's TX wired straight back to A's RX
-        from traffic_tester.mbemu import Emulator, Settings
-        e = Emulator(Settings.from_dict({"proto": "A", "tx_id": 1, "rx_id": 2, "baud": 9600, "trip_every_s": 0}), la, "loop", duration_s=1.5)
+        from traffic_tester.mbemu import Settings
         try:
-            e.run()
+            e = run_loop(Settings.from_dict({"proto": "A", "tx_id": 1, "rx_id": 2, "baud": 9600, "trip_every_s": 0}), la, 1.5)
         finally:
             if sc:
                 sc.close()
@@ -97,10 +95,9 @@ def test_3b_loopback_own_tx_id_is_rejected_and_flagged():
 def test_3c_loopback_test_mode_lbok():
     sc = Socat(loop=True)
     try:
-        from traffic_tester.mbemu import Emulator, Settings
-        e = Emulator(Settings.from_dict({"proto": "A", "tx_id": 1, "rx_id": 2, "baud": 9600, "trip_every_s": 0, "loopback_test": True, "echo": "off"}),
-                     MBSerialLink(sc.a, 9600), "loop", duration_s=1.5)
-        e.run()
+        from traffic_tester.mbemu import Settings
+        e = run_loop(Settings.from_dict({"proto": "A", "tx_id": 1, "rx_id": 2, "baud": 9600, "trip_every_s": 0, "loopback_test": True, "echo": "off"}),
+                     MBSerialLink(sc.a, 9600), 1.5)
     finally:
         sc.close()
     assert e.ch.lbok == 1 and e.ch.rok == 1 and e.ch.msgs_rejected == 0
