@@ -571,3 +571,23 @@ A test set is a generator profile with `gen.testset.enabled`: its streams are ap
 
 ### 13.11 Sniffer workbench (UX phase 4, 1.12.0)
 Setup (tap picker, capture filter = what is saved) -> workbench (live, after Stop, or a saved capture). Routes: `GET /api/sniff/view?src=live|run:<id>&filter=&after=&limit=` (rows + total / shown / errors), `GET /api/sniff/flows`, `GET /api/sniff/summary` (protocols, timing), `GET /api/sniff/packet/{n}?src=` (layers with byte ranges), `POST /api/sniff/display/check`, `POST /api/sniff/save-shown {src, filter, keep}`. Engine: `sniff/workbench.py` (`Analyzer`, `OpenCapture`, `save_filtered`), `sniff/display.py` (display filter), `sniff/protocols.py` (GOOSE, R-GOOSE, SNMP, IEC 104, PTP). Row fields: `delta_ms` (time since the previous packet of the conversation; on a response the request-to-response time), `resp_ms`, `retrans`, `errors`, `crc_bad`, `flow`, `dir`, plus `sip/dip/sport/dport/smac/dmac/l4/vlan` for filtering.
+
+
+## 17. Network fitness-for-purpose (planned — Alex 2026-12-02, not built)
+**Point of view: the network engineer.** The app validates that a network technology or a live network meets the numbers an automation/protection
+engineer asks for. It does not replace relays or teleprotection test sets, and it does not claim IEC 60834-1 compliance. Standards cited here
+are from memory (Claude, 2026-12-02). Check the current editions before any pass/fail value ships.
+
+Delivery rule: **as much as possible as built-in test profiles / test sets** on the existing generator + test-set engine (§13). A small number need new
+measurements in the engine first; those are marked **[engine]**. The profile then follows.
+
+| # | Item | Delivered as | Notes |
+|---|------|--------------|-------|
+| 1 | Requirement profiles: pick a class, get pass/fail | Profiles | One preset per class: IEC 61850-5 transfer-time classes (TT0–TT6), IEEE 1646 latency classes, utility DTT ask (e.g. ≤60 ms one-way est., loss, availability). Targets editable, labelled "example target". |
+| 2 | Multi-service / priority (ITU-T Y.1564 style) | Test set | Trip + SCADA + bulk fill on one link, each stream with its DSCP / VLAN priority. Pass = trip stream keeps its targets while the link is congested. Extends existing "FAN mix · full". |
+| 3 | Soak / availability | Test set (24 h–7 d) + **[engine]** | New metrics: errored / severely errored / unavailable seconds (ITU-T G.826 / Y.1563 style), longest run of consecutive lost packets, histogram of outage lengths. Long lengths already exist (86400 s). |
+| 4 | Failover / recovery time | Profile + **[engine]** | User pulls a link or reboots a radio mid-run. Engine detects each outage and reports its start, end and duration (channel-down time), max vs target. |
+| 5 | ~~One-way time + asymmetry, time-sync quality~~ | **Dropped** | Alex 2026-12-02: no GPS going into the Pis. One-way stays "estimate = RTT/2", labelled as an estimate. |
+| 6 | Path check: MTU black-hole + back-to-back frames (RFC 2544) | Profile + small **[engine]** | Step packet size up and report the largest size that gets through (Orbit GRE path silently drops >1268 B, see FIELD-SHIP-RESULT.md). Back-to-back burst length = existing "Burst stress", reframed as RFC 2544 back-to-back. |
+
+Suggested order: 1 → 3 → 4 → 2 → 6.
