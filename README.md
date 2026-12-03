@@ -74,7 +74,7 @@ For a serial link, connect the two Pis with a null-modem cable and start with **
 
 ## Developing / using an AI assistant
 
-Start with **[AGENTS.md](AGENTS.md)** (AI coding tools read it first): code map, running and testing without a Pi, rules and open items. More in [docs/developer/](docs/developer/).
+Start with **[AGENTS.md](AGENTS.md)** (AI coding tools read it first): code map, running and testing without a Pi, rules and open items. More in [docs/developer/](docs/developer/). What to work on next: [docs/ROADMAP.md](docs/ROADMAP.md).
 
 Quick start for the unit tests (system packages and the rest are in AGENTS.md):
 

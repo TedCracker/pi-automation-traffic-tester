@@ -98,6 +98,7 @@ venv/bin/python -m pytest tests/test_mb_sel.py -q       # one file while you wor
 8. **No fixed roles:** every Pi is the same; a test says who sends and who reflects. `--role` is accepted and ignored.
 9. **Privilege:** the web app is not root. Root work goes through `netcfg/client.py` → systemd → `update/netops.py` (stdlib only, validate every input).
 10. **No secrets in the repository** (signing keys, passwords, real addresses or site names).
+11. **Keep the roadmap in step:** every release and every roadmap change updates `docs/ROADMAP.md` in the same commit.
 
 ## Design decisions (one line each; more in `docs/developer/DECISIONS.md`)
 - Python threads for engines, asyncio only for the web layer — simple, and fast enough with batched socket calls.
@@ -108,6 +109,8 @@ venv/bin/python -m pytest tests/test_mb_sel.py -q       # one file while you wor
 - Updates are Ed25519-signed bundles installed by a root helper with health check and rollback.
 
 ## Known limits and open items
+What to work on next: **[docs/ROADMAP.md](docs/ROADMAP.md)**.
+
 Summary (details: `docs/developer/TODO.md`): UDP reflector can answer the wrong sender when two Pis send to one at once
 (`UdpTransport.read` keeps one peer per batch); no real SEL codec; R-GOOSE not verified against an IED; no DNP3/Modbus timing tests;
 generator small-packet rate is limited by the Pi's CPU; several hardware paths are only simulated.

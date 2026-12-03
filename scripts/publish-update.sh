@@ -30,6 +30,8 @@ e = C.entry(C.load("."), sys.argv[1])
 sys.exit(0 if e and e["notes"] else 1)
 PYEOF
 [ -n "$NOTES" ] || NOTES="Release $NEW"
+# release checklist: CHANGELOG.md entry AND docs/ROADMAP.md ("Recently shipped" + Now / Next), committed together
+grep -qF -- "**$NEW**" docs/ROADMAP.md 2>/dev/null || echo "WARNING: update docs/ROADMAP.md: $NEW is not under 'Recently shipped' (publishing anyway)." >&2
 $PY scripts/release-keys.py init >/dev/null      # makes the key if missing; keeps pubkey.py in step
 W="$(mktemp -d)"; trap 'rm -rf "$W"' EXIT
 restore() { sed -i "s/__version__ = \"$NEW\"/__version__ = \"$OLD\"/" $INIT; }
