@@ -2,6 +2,9 @@
 
 One entry per version, newest first. The About page, "Check online" and the release notes are all built from this file.
 
+## 1.14.2 — 2026-12-03
+- **One theme switch.** The extra Light / Dark knob above Last results on Home is gone; use the sun / moon switch at the top of every screen.
+
 ## 1.14.1 — 2026-12-03
 - **A Pi finds the other Pi again after a restart.** Each Pi now tells the others all of its addresses (a port can carry both the cable address and the radio network's). When the saved address no longer answers, the one that does is used and remembered; old ones are dropped.
 - **Pi clocks no longer stay hours apart.** A Pi that follows another one's clock now steps to it whenever it is more than 1 second off (before, only in the first moments after starting; later it crept for days). The two Pis need no internet for this. The Pi 5 has no clock battery as delivered, so with no internet the pair agrees with each other but the date can be wrong.

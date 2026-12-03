@@ -30,11 +30,6 @@
 .tsw svg{position:relative;z-index:1}
 .themesw[aria-checked=false] .sun,.themesw[aria-checked=true] .moon{color:var(--accent-ink)}
 .themesw[aria-checked=true] .tsw::before{left:28px}
-.themeknob{display:flex;align-items:center;justify-content:flex-end;gap:10px;margin:0 0 10px}
-.themeknob>span{font:700 10px/1.2 var(--font);text-transform:uppercase;letter-spacing:.09em;color:var(--muted)}
-.tkseg{display:inline-flex;padding:2px;gap:2px;border:1px solid var(--line);border-radius:99px;background:var(--panel)}
-.tkseg button{min-height:44px;min-width:92px;padding:0 14px;border:0;border-radius:99px;background:transparent;color:var(--muted);font-weight:600;font-size:13px;cursor:pointer}
-.tkseg button[aria-pressed=true]{background:var(--accent);color:var(--accent-ink)}
 
 /* the instrument skin assumed a dark header and transport bar in both themes: follow the palette instead */
 .lp:hover,.lp.open,nav#tabs button:hover,.transport .tb-btn:not(:disabled):hover{background:var(--chrome-hover)}

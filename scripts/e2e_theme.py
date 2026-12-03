@@ -1,5 +1,5 @@
 """Light / dark theme and a click-through of every screen in BOTH themes, desktop 1440 and phone 390, against two local instances and a serial pty pair:
-the header switch and the Home knob, persistence, first visit follows the system, no flash; every tab and Setup page (no console errors, no 4xx/5xx,
+the header switch (the only theme control), persistence, first visit follows the system, no flash; every tab and Setup page (no console errors, no 4xx/5xx,
 no sideways scroll, WCAG AA text contrast, controls on screen); a real run started and stopped, its result, a comparison, both PDFs; a serial capture
 started and stopped; a setting saved; printing is light. Prints 'CHECK name | pass/FAIL | evidence'. Run: scripts/e2e-theme.sh
 Screenshots -> docs/dev/goose-adopt-shots/ (TT_THEME_SHOTS overrides). TT_THEME_URL=http://host:port runs only the read-only screen checks against a live instance."""
@@ -107,28 +107,28 @@ def lamps_fit(pg):
 def switching(br):
     for scheme, want in (("light", "light"), ("dark", "dark"), ("no-preference", None)):
         ctx = br.new_context(viewport={"width": 1440, "height": 900}, color_scheme=scheme); pg = ctx.new_page()
-        pg.goto(BASE + "/"); pg.wait_for_selector("[data-testid=home-theme]")
+        pg.goto(BASE + "/"); pg.wait_for_selector("[data-testid=home-library]")
         got = theme_of(pg)
         if want: check(f"first visit with the system set to {scheme}: opens {want}", got == want, got)
         else: check("first visit with no preference reported: a theme is chosen and stored", got in ("light", "dark") and pg.evaluate("localStorage.getItem('tt-theme')") == got, got)
         ctx.close()
     for tag, w, h in SIZES:
         ctx = br.new_context(viewport={"width": w, "height": h}, color_scheme="dark", has_touch=tag == "phone", is_mobile=tag == "phone"); pg = ctx.new_page(); errs = []; watch(pg, errs)
-        pg.goto(BASE + "/"); pg.wait_for_selector("[data-testid=home-theme]")
-        knob = pg.locator("[data-testid=home-theme]").bounding_box()
-        check(f"[{tag}] the Light / Dark knob is at the top of Home, in the first screenful", knob and knob["y"] < 260, knob)
+        pg.goto(BASE + "/"); pg.wait_for_selector("[data-testid=home-library]")
+        check(f"[{tag}] Home has no second theme control", pg.locator("[data-testid^=home-theme], [data-theme-set]").count() == 0 and pg.locator("[data-testid=top-switch-theme]").count() == 1)
+        box = pg.locator("[data-testid=top-switch-theme]").bounding_box()
+        check(f"[{tag}] the top switch is in the first screenful of Home", box and box["y"] < 260, box)
         sw = lambda: pg.get_attribute("#themeBtn", "aria-checked")
-        pressed = lambda t: pg.get_attribute(f"[data-testid=home-theme-{t}]", "aria-pressed")
-        check(f"[{tag}] dark: switch and knob both say so", theme_of(pg) == "dark" and sw() == "true" and pressed("dark") == "true" and pressed("light") == "false")
+        check(f"[{tag}] dark: the switch says so", theme_of(pg) == "dark" and sw() == "true")
         bg_dark = pg.evaluate("getComputedStyle(document.body).backgroundColor")
-        pg.click("[data-testid=home-theme-light]"); time.sleep(0.5)
+        pg.click("[data-testid=top-switch-theme]"); time.sleep(0.5)
         bg_light = pg.evaluate("getComputedStyle(document.body).backgroundColor")
         head = pg.evaluate("[getComputedStyle(document.querySelector('.top')).backgroundColor, getComputedStyle(document.querySelector('#transport')).backgroundColor, document.querySelector('meta[name=theme-color]').content]")
-        check(f"[{tag}] the knob turns the whole app light (page, header, transport bar, browser bar)", bg_dark != bg_light and theme_of(pg) == "light" and sw() == "false" and pressed("light") == "true" and head == ["rgb(255, 255, 255)", "rgb(255, 255, 255)", "#ffffff"], f"{bg_dark} -> {bg_light} {head}")
-        pg.emulate_media(color_scheme="dark"); pg.reload(); pg.wait_for_selector("[data-testid=home-theme]")
+        check(f"[{tag}] the top switch turns the whole app light (page, header, transport bar, browser bar)", bg_dark != bg_light and theme_of(pg) == "light" and sw() == "false" and head == ["rgb(255, 255, 255)", "rgb(255, 255, 255)", "#ffffff"], f"{bg_dark} -> {bg_light} {head}")
+        pg.emulate_media(color_scheme="dark"); pg.reload(); pg.wait_for_selector("[data-testid=home-library]")
         check(f"[{tag}] the choice survives a reload and beats the system setting", theme_of(pg) == "light" and sw() == "false", theme_of(pg))
         pg.click("#themeBtn"); time.sleep(0.5)
-        check(f"[{tag}] the header switch turns it back and the knob follows", theme_of(pg) == "dark" and sw() == "true" and pressed("dark") == "true")
+        check(f"[{tag}] the header switch turns it back", theme_of(pg) == "dark" and sw() == "true" and pg.evaluate("localStorage.getItem('tt-theme')") == "dark")
         go(pg, "tests"); pg.click("#themeBtn"); time.sleep(0.4)
         check(f"[{tag}] the header switch works away from Home and stays on that screen", theme_of(pg) == "light" and pg.get_attribute("[data-tab=tests]", "aria-selected") == "true")
         pg.focus("#themeBtn"); pg.keyboard.press("Space"); time.sleep(0.4)
@@ -154,7 +154,7 @@ def screens(br, run_ids=()):
     for theme in ("dark", "light"):
         for tag, w, h in SIZES:
             ctx = br.new_context(viewport={"width": w, "height": h}, color_scheme=theme, has_touch=tag == "phone", is_mobile=tag == "phone", accept_downloads=True); pg = ctx.new_page(); errs = []; watch(pg, errs)
-            pg.goto(BASE + "/"); pg.wait_for_selector("[data-testid=home-theme]"); time.sleep(0.8)
+            pg.goto(BASE + "/"); pg.wait_for_selector("[data-testid=home-library]"); time.sleep(0.8)
             for page in PAGES:
                 go(pg, page)
                 screen(pg, f"[{theme} {tag}] {page}", f"{theme}-{tag}-{page.replace('/', '-')}")

@@ -270,9 +270,6 @@ VIEWS: Dict[str, dict] = {
     "home": dict(tab="home", title="Home (the instrument)", reach=[("click", "tab-home")],
         purpose="Home answers 'is the link ready?' at a glance. Panels: LINKS (one row per test port: state, link speed, address, and whether the other Pi answers); LOADED TEST (the test START will run, its application and target, a Change button to the Tests screen, and one Ready line: the other Pi answers, clocks agree, Wi-Fi power saving with a Fix button); LAST RESULTS (the newest three: verdict block, name, p99, loss; tap one to open it in Results); and on a wide screen THIS PI (name, software, clock, other Pis, scheduled repeats). While something runs, a red panel at the top says so with an Open link.",
         controls=[
-            C("home-theme", "", "Top of Home: the theme knob, two buttons Light and Dark (the same setting as the sun / moon switch in the top bar)."),
-            C("home-theme-light", "☀ Light", "Switches the whole app to the light theme."),
-            C("home-theme-dark", "☾ Dark", "Switches the whole app to the dark theme (the default)."),
             C("home-library", "Test library", "Panel on Home: shortcut cards to the common utility tests."),
             C("home-all", "All ›", "Link at the right of the Test library header: opens the Tests list."),
             C("home-lib-<n>", "", "A card of the Test library: opens that test on the Tests screen (nothing starts until START)."),
