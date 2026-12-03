@@ -98,6 +98,7 @@ function draw(root) {
     root.innerHTML = `<div class="tsp" data-testid="ts-page" data-state="setup">${head}
       <div class="tslen"><div class="seg lenseg" role="radiogroup" aria-label="Length of the all-together step">${lens.map(s => `<button type="button" role="radio" aria-checked="${s === cur}" class="${s === cur ? 'on' : ''}" data-ts="len" data-v="${s}" data-testid="ts-len-${s}">${lenName(s)}</button>`).join('')}<button type="button" role="radio" aria-checked="${!lens.includes(cur)}" class="${lens.includes(cur) ? '' : 'on'}" data-ts="len-custom" data-testid="ts-len-custom">${lens.includes(cur) ? 'Other…' : lenName(cur)}</button></div>
         <span class="tsgap"></span><button class="btn" data-ts="more" aria-label="More" data-testid="ts-more">⋯</button></div>
+      ${p.builtin && p.default_name === 'Soak · availability over 24 h' ? `<div class="row" style="margin-bottom:12px"><button type="button" class="btn" data-ts="serial" data-testid="ts-serial">Serial cable or radio instead ›</button><span class="muted">Times every message and the quiet periods; no unavailable seconds.</span></div>` : ''}
       ${pathHtml()}${appsHtml(p, v, null)}${stepsHtml()}${readyPanel()}
       <div class="row tsjob"><div id="tsJob"></div></div>
       <button type="button" class="btn primary tb-src" data-nt="start" data-testid="ts-start" title="Run this test now" ${problem() ? 'disabled' : ''}>▶ Run test</button></div>`;
@@ -341,6 +342,7 @@ async function click(ev, root) {
       if (ts.fill) { ts.fill = false; draw(root); } else { ts.fill = true; draw(root); await stepSheet('fill', root); }
     }
     else if (act === 'alone-s' || act === 'fill-s') await stepSheet(act === 'alone-s' ? 'alone' : 'fill', root);
+    else if (act === 'serial') { const q = await api('/soak-serial'); if (T.off) T.off(); (await import('./setup.js')).openDraft(q); }
     else if (act === 'more') await moreSheet(root);
     else if (act === 'again') { S.live.done = null; S.showDone = false; draw(root); }
     else if (act === 'start') {

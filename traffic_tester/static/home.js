@@ -51,7 +51,9 @@ export function readyHtml(peers, wifi) {
   const items = [];
   items.push(!peers.length ? `<span class="rl"><i class="sd off"></i>no other Pi known · <a href="#config/pis" data-testid="home-find-pi">find it</a></span>`
     : up.length ? `<span class="rl"><i class="sd ok"></i>${esc(up[0].name)} answers</span>` : `<span class="rl"><i class="sd bad"></i>${esc(peers[0].name)} does not answer</span>`);
-  items.push(c.synced ? `<span class="rl"><i class="sd ok"></i>clocks agree${c.offset_ms != null ? ` ±${Math.abs(c.offset_ms).toFixed(1)} ms` : ''}</span>` : `<span class="rl"><i class="sd warn"></i>clocks not synced · <a href="#config/time" data-testid="home-time-link">Time</a></span>`);
+  const cw = up.map(p => p.clock_check).find(x => x && x.level === 'bad') || up.map(p => p.clock_check).find(x => x && x.level === 'warn');
+  items.push(cw ? `<span class="rl" data-testid="home-clock-warn"><i class="sd ${cw.level === 'bad' ? 'bad' : 'warn'}"></i>${cw.level === 'bad' ? 'clocks differ: one-way readings wrong' : 'one-way timing approximate'} · <a href="#config/time" data-testid="home-time-link">Time</a></span>`
+    : c.synced ? `<span class="rl"><i class="sd ok"></i>clocks agree${c.offset_ms != null ? ` ±${Math.abs(c.offset_ms).toFixed(1)} ms` : ''}</span>` : `<span class="rl"><i class="sd warn"></i>clocks not synced · <a href="#config/time" data-testid="home-time-link">Time</a></span>`);
   if (wifi && wifi.s === 'warn') items.push(`<span class="rl"><i class="sd warn"></i>Wi-Fi power saving on <button type="button" class="btn small" data-wifi-off="${esc(wifi.iface || '')}" data-testid="home-wifi-fix">Fix</button></span>`);
   return items.join('');
 }

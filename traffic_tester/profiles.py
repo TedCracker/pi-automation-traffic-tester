@@ -593,17 +593,10 @@ TRIP_INFO = {
   "pass_means": "Pass = 99 out of every 100 round trips took 60 ms or less, and no more than 0.1 % of messages were lost. The first message after each quiet period must also be inside the limit. One bad message in a thousand is allowed; a pattern of slow ones is not.",
   "typical": "Proving a serial path over an 5G router or FirstNet radio can carry a DER trip signal inside 60 ms before it is used in the field."
  },
- "DER trip test (IP)": {
-  "what": "The same trip-message timing as the serial DER trip test, but over the radio's Ethernet port instead of a serial cable.",
-  "how": "The sending Pi sends a small message every 50 ms as a UDP packet (a simple network message with no retries) to the Pi you send to. That Pi sends each one straight back and the sending Pi times the round trip. It also tests the first message after 5 s, 30 s and 2 min of quiet. Runs 10 minutes.",
-  "need": "Both Pis on the same network or on each side of the radio link. Tick the Pi to send to under From → To (or type its IP address); tick several to test them all at once. The answering Pi needs nothing set up: every Pi always answers UDP and TCP on port 20500. Firewalls must let that port through. Pick One way, Round trip or Both ways, and ⇅ Swap to make the far Pi send.",
-  "pass_means": "Pass = 99 out of every 100 round trips took 60 ms or less, no more than 0.1 % of messages were lost, and the first message after each quiet period was also inside the limit.",
-  "typical": "Checking an IP path (Ethernet through a cellular router, a private LTE/5G link or a fibre ring) before relying on it for protection or SCADA traffic."
- },
  "Quick link check": {
   "what": "A one-minute first look at a link: is it up, how fast is it, does it drop anything.",
-  "how": "The sending Pi sends a small UDP message every 20 ms for one minute. The Pi you send to sends each one back and the sending Pi times the round trip. It does not test quiet periods, so it finishes fast.",
-  "need": "Another Pi on the network to send to (pick it from the list or type its IP address). It always answers UDP on port 20500, so nothing needs setting up on it.",
+  "how": "The sending Pi sends a small UDP message (a simple network message with no retries) every 20 ms for one minute. The Pi you send to sends each one straight back and the sending Pi times the round trip. It does not test quiet periods, so it finishes fast.",
+  "need": "Both Pis on the same network or on each side of the radio link. Tick the Pi to send to under From → To (or type its IP address); tick several to test them all at once. The answering Pi needs nothing set up: every Pi always answers UDP and TCP on port 20500. Firewalls must let that port through. Pick One way, Round trip or Both ways, and ⇅ Swap to make the far Pi send.",
   "pass_means": "Pass = 99 out of every 100 round trips took 60 ms or less and no more than 0.1 % of messages were lost.",
   "typical": "The first thing to run after plugging in a new radio or changing a setting, before starting a long test."
  },
@@ -613,20 +606,6 @@ TRIP_INFO = {
   "need": "Another Pi to send to (pick it or type its IP address); every Pi always answers TCP on port 20500. For a fair result on Wi-Fi, switch off Wi-Fi power saving (the app offers a one-click fix).",
   "pass_means": "Pass = 99 out of every 100 round trips took 60 ms or less, no more than 0.1 % were lost, and the first message after each quiet period was also inside the limit. Reconnect times are shown but do not decide pass or fail.",
   "typical": "Checking that a SCADA or DNP3-over-TCP session will stay up and answer quickly across a cellular link that goes quiet between polls."
- },
- "Overnight soak": {
-  "what": "A 12-hour serial test that shows rare problems a short test misses: occasional slow messages, drop-outs, radios that need to re-register overnight.",
-  "how": "The sending Pi sends a small message every 100 ms for 12 hours over the serial link; the Pi you send to sends each back. During the night it pauses for 5 s, 30 s, 2 min and 10 min, three times each, then sends one message to time the wake-up. Results are summarised every 10 s so the report shows exactly when anything went wrong.",
-  "need": "A serial link set up as for the DER trip test, a Pi that will not be unplugged or put to sleep for 12 hours, and a stable power supply. Start it in the evening.",
-  "pass_means": "Pass = 99 out of every 100 round trips took 60 ms or less, no more than 0.1 % were lost, and every first message after a quiet period (up to 10 minutes) was inside the limit.",
-  "typical": "Acceptance testing a new link: leave it running overnight and read the result in the morning."
- },
- "Back-to-back baseline": {
-  "what": "How much delay the two Pis and their adapters add by themselves. You run it with a short cable and no radio, so the answer is the equipment's own overhead.",
-  "how": "The two Pis are joined directly by a null-modem cable. The sending Pi sends a small message every 20 ms at 38400 baud for one minute; the other Pi sends each one back. The wire itself takes about 4 ms of the round trip at this speed; much more than that points at a slow adapter setting, not at the network.",
-  "need": "One null-modem serial cable (or two USB-serial adapters wired to each other) between the Pis, with the same speed (38400 baud) on both; each Pi finds its USB-serial adapter by itself (Port: Automatic). Tick the Pi that answers under From → To (⇅ Swap if it should send).",
-  "pass_means": "Pass = 99 out of every 100 round trips took 10 ms or less and none were lost. This is a stricter limit than the real tests because there is no radio in the way.",
-  "typical": "Run it once before the real link tests so you know the Pis are not the reason a later result looks slow."
  },
  "GOOSE trip test - L2": {
   "what": "How fast a Layer-2 GOOSE message (the IEC 61850 substation message used for fast protection signals) crosses the link and returns.",
@@ -645,15 +624,6 @@ TRIP_INFO = {
 }
 
 
-TRIP_INFO["DER trip \u2014 Mirrored Bits mode"] = {
-    "what": "A pair of Mirrored Bits emulators, one at each end of the link, to see whether the link carries a protection channel the way a relay pair needs it. Both ends send messages nonstop and check every one they receive. Two message formats, picked in the test settings: TIMED (the default, recommended) sends numbered, time-stamped frames, so the round trip of every frame is measured and lost, out-of-order and corrupted frames are told apart; REAL MIRRORED BITS LOAD (SimCodec) sends full 4-character messages like a relay channel and shows whether the channel stays up (ROK / RBAD / CBAD). Both send at the rate of an SEL-300 class relay (SEL-351 / 751 / 651R: 1 message per 1/4 cycle, 240 a second at 60 Hz, about 25 % of a 38400 line; SEL-311C manual Table H.2), not back to back: no DER relay fills the line. Both are our own formats, emulator-to-emulator only, NOT wire-compatible with SEL relays.",
-    "how": "TIMED (default): each Pi sends a 19-byte frame carrying eight bits, a frame number, its send time, the number and send time of the last frame it heard from the other end, and a CRC. A 19-byte frame cannot go 240 times a second at 38400, so the Timed format sends the SAME LINE LOAD as the relay (about 50 frames a second, 25 % of the line). Each side works out the round trip of every frame from that echo, with no clock sync (about 3,000 round-trip numbers a minute, so the 99th percentile is solid), and counts lost frames exactly from the frame numbers, out-of-order frames and CRC errors separately. The time limit is held against HALF the round trip: an estimate of the one-way time, labelled as such, because a true one-way time needs GPS time on both Pis (not built in). REAL MIRRORED BITS LOAD: each Pi has 8 transmit bits (TMB1-8) and 8 receive bits (RMB1-8) and sends all 8 bits (three copies of each, plus an ID) 240 times a second (200 at 50 Hz); a bad, late or missing message puts ROK to 0 at once, RBAD asserts when ROK stays 0 for a while, CBAD when ROK was 0 too much of a rolling window; one bit (TMB8) is an echo that gives a round trip every time it returns (few numbers a minute, but the nonstop load of a real channel). Every 2 s the starting Pi also flips TMB1. The live screen shows both ends and lets you flip bits, break the link or add delay, jitter, drops and bit errors. Runs 10 minutes.",
-    "need": "The same serial setup as the DER trip test (USB-serial adapter or the Pi's serial pins on each Pi, null-modem cable or the radios' serial ports), with the same speed on both. The Pi you send to joins in for the length of the test and is set up as the mirror image (PROTO B, IDs swapped). Also works over UDP or TCP for IP-tunnelled radios. No second Pi? The Run screen has an internal self-test.",
-    "pass_means": "Pass = 99 out of every 100 frames crossed in 60 ms or less (one way, estimated as half the round trip), no more than 0.1 % of frames were lost, ROK was 0 for no more than 0.1 % of the time, and RBAD never asserted. The result shows the round trip (median, 99th, 99.9th, slowest), frames lost, out of order and CRC errors, availability and the longest outage, and says which message format was used. With the REAL MIRRORED BITS LOAD format the 60 ms is held against the bit transfer time instead.",
-    "typical": "Proving that a serial-over-radio link (5G router, FirstNet, private LTE) carries a protection channel: continuous traffic, a one-way time inside 60 ms, and no false channel failures. Pick Real Mirrored Bits load when what matters is how the channel's ROK / RBAD / CBAD behave under the nonstop load of a real relay channel. The rate (Message rate in the channel settings) can be set to \"Normal: back to back\" for a stress test: 100 % of the line, which only matches two SEL-400 relays at TXMODE = N. For a specific relay model use the SEL-300 / SEL-400 presets.",
-}
-
-
 TRIP_INFO["DER transfer trip \u2014 Orbit radio (2 s budget)"] = {
     "what": "Two Pis act as the two protection relays of a DER transfer-trip scheme: one is the substation relay (SEL-351 / 751 / 651R class), the other the DER intertie relay (SEL-700GT class). The stream runs nonstop in both directions, like real Mirrored Bits, through the radio's serial port. It measures the round trip of every single frame, counts every lost or damaged frame, and checks whether the 200 ms round trip (about 100 ms each way) holds even for the slowest 1 frame in 1000. Our own frame format: NOT wire-compatible with SEL relays.",
     "how": "Each Pi sends a 19-byte frame nonstop: eight status bits, a frame number, the send time, the number and send time of the last frame it received from the other end, and a CRC (checksum). The frames carry the same line load as an SEL-300 class relay (240 messages a second at 60 Hz; SEL-311C manual Table H.2): at 19200 baud one frame every 19.8 ms, about 50 a second in each direction, half of the line (a quarter at 38400). Back to back (\"Normal\" rate in the channel settings) is a stress test that no DER relay matches. Each side returns what it last heard, so each side can work out the round trip with no clock sync (minus the time it held the frame). A frame with a bad CRC is thrown away and counted; gaps in the frame numbers give the exact number of lost frames. A bit only counts after two good frames in a row show the same value, and a bad or missing frame drops the channel (ROK) at once. The substation Pi flips the trip bit (TMB1) every 2 s and the DER Pi notes when it sees it. Every figure is kept as a running summary, so a run of days uses no more memory and about 1 MB of storage per day. Set the duration (24 h to start; run for days to catch the worst case).",
@@ -664,7 +634,7 @@ TRIP_INFO["DER transfer trip \u2014 Orbit radio (2 s budget)"] = {
 
 
 # ---------------------------------------------------------------- SEL relay-model presets (docs/research/SEL-MIRRORED-BITS.md, traffic_tester/mbemu/relays.py)
-# The DER Mirrored Bits presets send at the rate of an SEL-300 class relay (1 message per 1/4 cycle = 240 a second at 60 Hz, about a quarter of a 38400
+# The Mirrored Bits presets send at the rate of an SEL-300 class relay (1 message per 1/4 cycle = 240 a second at 60 Hz, about a quarter of a 38400
 # line), not back to back: no DER relay fills the line.  The Timed format cannot send its 19-byte frame 240 times a second at 38400, so it sends the
 # SAME LINE LOAD instead (timed_match "line").  "max" stays selectable as the stress case.
 SEL300_RATE = {"relay_model": "sel300", "rate_mode": "per_cycle", "per_cycle": 4, "line_hz": 60, "timed_match": "line"}
@@ -694,8 +664,21 @@ def _relay_info(key: str, what: str, rate_line: str, typical: str) -> dict:
     }
 
 
+SEL300_PRESET = "SEL-351 / 751 / 651R class (300 series) — 240 msg/s @60 Hz"
+
+# Built-ins that were merged or renamed: OLD name -> what replaced it (store._retire_presets, import).
+IP_STREAM = "SEL-300-rate trip stream over IP (240/s)"
+SOAK_24H = "Soak \u00b7 availability over 24 h"
+BASELINE_SERIAL = "Ethernet + serial baseline \u00b7 1 serial"          # baseline.part_profiles()[0]
+MERGED_PRESETS = {"DER trip \u2014 Mirrored Bits mode": SEL300_PRESET, "DER trip test (IP)": IP_STREAM,
+                  "Overnight soak": SOAK_24H, "Back-to-back baseline": BASELINE_SERIAL}
+# Merged ones whose results are the SAME KIND as the replacement's, so a baseline (and old results) carry over: old name -> kind (compare.kind_of).
+# The other two moved from a trip test to a traffic test: their numbers cannot be compared, so their baseline stays with the old results.
+MERGED_BASELINES = {"DER trip \u2014 Mirrored Bits mode": "mirrored", "Back-to-back baseline": "trip"}
+RENAMED_PRESETS = {"Mirrored-Bits-like small frames": IP_STREAM}
+
 RELAY_PRESETS = [
-    ("SEL-351 / 751 / 651R class (300 series) — 240 msg/s @60 Hz", "sel300",
+    (SEL300_PRESET, "sel300",
      "One message per 1/4 power-system cycle like an SEL-300 class relay: 240 a second at 60 Hz (200 at 50 Hz), about 25 % of a 38400 line.",
      "Two Pis act like a pair of SEL-300 class relays talking Mirrored Bits over the link under test: SEL-351 / 351S / 311C, and the SEL-751 / 751A and "
      "SEL-700GT / 700GT+ (DER intertie), whose manuals give the same 4 messages per cycle. The SEL-651R recloser control is assumed to be the same "
@@ -723,17 +706,45 @@ RELAY_PRESETS = [
 ]
 
 
+def _sel300_timed_info(r: dict, what: str) -> dict:
+    """The SEL-300 test starts in the Timed format: its panel says what each format does."""
+    return {
+        "what": what + (" Two formats: Timed (default) or Real Mirrored Bits load. Our own formats, NOT wire-compatible with SEL relays."),
+        "how": ("Two message formats, picked on the test page. TIMED (the default): each Pi sends numbered, time-stamped 19-byte frames with a CRC and an echo "
+                "of the last frame heard. They cannot go 240 times a second at 38400, so they put the SAME LINE LOAD on the line as the relay (about 50 a "
+                "second, 25 %); every frame gives a round trip (half of it is the one-way estimate), and lost, out-of-order and corrupted frames are told apart. REAL MIRRORED BITS LOAD (one "
+                "tap): the relay's own stream of 4-character messages, 240 a second, with the channel defaults SEL ships: " + r["defaults_note"] + ". ROK "
+                "comes back after 2 good messages and drops when none came in 3 message times; while it is 0 each bit's fail state [RMBnFL] goes through "
+                "the pickup / dropout counts [RMBnPU / RMBnDO]; the sender ID [TXID/RXID] is checked; after 2 errors in a row an end sends SEL's "
+                "attention (re-sync) message. The starting Pi flips bit 1 every 2 s. The result shows the relay model, message rate and share of the line. "
+                + _RELAY_NOT_WIRE),
+        "pass_means": ("Pass = 99 out of 100 within 60 ms one way, ROK was 0 for no more than 0.1 % of the time, and RBAD never asserted. Timed: the one-way "
+                       "time is ESTIMATED as half the round trip, and no more than 0.1 % of frames may be lost. Real Mirrored Bits load: the 60 ms is held "
+                       "against the bit transfer time."),
+    }
+
+
 def relay_presets() -> List[dict]:
     from .mbemu.relays import RELAY_MODELS
     out = []
     for name, key, desc, what, rate_line, typical in RELAY_PRESETS:
         r = RELAY_MODELS[key]
-        TRIP_INFO.setdefault(name, _relay_info(key, what, rate_line, typical))
-        out.append(_preset(name, desc + " Real Mirrored Bits load with SEL's documented channel behaviour (Timed format selectable at the same line load). "
-                           "Pass = 99 % of bit changes within 60 ms, ROK down no more than 0.1 % of the time, no RBAD. Not wire-compatible with SEL relays.",
+        if name not in TRIP_INFO:                               # built once: this function runs every time the presets are listed
+            info = _relay_info(key, what, rate_line, typical)
+            TRIP_INFO[name] = {**info, **_sel300_timed_info(r, info["what"])} if name == SEL300_PRESET else info
+        timed = name == SEL300_PRESET            # the everyday DER trip test (it replaced "DER trip — Mirrored Bits mode"): Timed by default
+        if timed:
+            text = (desc + " Default format: Timed (numbered, time-stamped frames at the same line load: round trip of every frame, lost / out-of-order / "
+                    "corrupted told apart). Pick 'Real Mirrored Bits load' for the relay's own message stream, 240 a second, with SEL's documented channel "
+                    "behaviour. Pass = 99 % within 60 ms one way (Timed: estimated as half the round trip; Real load: bit transfer time), ROK down no more "
+                    "than 0.1 % of the time, no RBAD. Not wire-compatible with SEL relays (not compatible with SEL relays in any form).")
+        else:
+            text = (desc + " Real Mirrored Bits load with SEL's documented channel behaviour (Timed format selectable at the same line load). "
+                    "Pass = 99 % of bit changes within 60 ms, ROK down no more than 0.1 % of the time, no RBAD. Not wire-compatible with SEL relays.")
+        out.append(_preset(name, text,
                            transport="serial", serial={"baud": 38400}, mode="mirrored", frame="compact", interval_ms=50, duration_s=600,
                            length_choices=[60, 600, 3600, 86400], threshold_ms=60, rule={"percentile": 99},
-                           mirrored={"codec": "sim", "trip_every_s": 2.0, "max_down_pct": 0.1, "limit_basis": "one_way_est",
+                           mirrored={"codec": "trip" if timed else "sim", "trip_every_s": 2.0, "max_down_pct": 0.1, "limit_basis": "one_way_est",
                                      "settings": {"realism": "sel", "relay_model": key, "timed_match": "line", **r["settings"],
                                                   "role_names": {"A": f"{r['short']} relay (this end)", "B": f"{r['short']} relay (far end)"}}}))
     return out
@@ -747,13 +758,6 @@ def _trip_presets() -> List[dict]:
                 "plus 'first message after quiet' checks. Pass = 99 % of messages arrive within 60 ms.",
                 transport="serial", serial={"baud": 38400}, frame="compact", interval_ms=10, duration_s=600, length_choices=[60, 600, 3600, 86400],
                 threshold_ms=60, idle_gaps_s=idle, idle_repeats=3, rule={"percentile": 99}),
-        _preset("DER trip — Mirrored Bits mode",
-                "A pair of SEL-2505-style Mirrored Bits emulators, one at each end: full messages nonstop, ROK / RBAD / CBAD, and the time for a bit change to cross. "
-                "Sends at the rate of an SEL-300 class relay (240 messages a second at 60 Hz, about 25 % of a 38400 line), not back to back. "
-                "Default format: Timed (numbered, time-stamped frames at the same line load: round trip of every frame, lost / out-of-order / corrupted told apart). Pass = 99 % of frames within 60 ms one way (estimated as half the round trip), ROK down no more than 0.1 % of the time, no RBAD. "
-                "Pick 'Real Mirrored Bits load' in the settings for the relay's own message stream. Our own formats: emulator-to-emulator only, not compatible with SEL relays.",
-                transport="serial", serial={"baud": 38400}, mode="mirrored", frame="compact", interval_ms=50, duration_s=600, length_choices=[60, 600, 3600, 86400],
-                threshold_ms=60, rule={"percentile": 99}, mirrored={"codec": "trip", "limit_basis": "one_way_est", "settings": SEL300_RATE}),
         _preset("DER transfer trip \u2014 Orbit radio (2 s budget)",
                 "Substation relay (SEL-351/751/651R class) \u2192 DER relay (SEL-700GT class), nonstop frames both ways over the radio's serial port at 19200 baud at an SEL-300 relay's line load (a 19-byte frame every 19.8 ms = 240 relay messages a second at 60 Hz; set the speed to match the radio's serial port, 38400 recommended): "
                 "round trip of every frame from the echo, lost frames, CRC errors, outages. Pass = 99.9 % of round trips within 200 ms. Run for days to catch the worst case. Our own frame format: not SEL wire-compatible.",
@@ -763,24 +767,12 @@ def _trip_presets() -> List[dict]:
                           "settings": {**SEL300_RATE, "rmb_pu": [2] * 8, "rmb_do": [2] * 8, "rtt_max_ms": 200.0,
                                        "role_names": {"A": "Substation relay (SEL-351/751/651R class)", "B": "DER relay (SEL-700GT class)"}}}),
         *relay_presets(),
-        _preset("DER trip test (IP)",
-                "Same trip-signal timing over the radio's Ethernet port (UDP).",
-                transport="udp", frame="extended", interval_ms=50, duration_s=600, threshold_ms=60, length_choices=[60, 600, 3600, 86400],
-                idle_gaps_s=idle, idle_repeats=3),
         _preset("Quick link check", "One minute over UDP, a message every 20 ms. Good for a first look at a new link.",
                 transport="udp", frame="extended", interval_ms=20, duration_s=60, threshold_ms=60, length_choices=[60, 600, 3600]),
         _preset("TCP session test",
                 "Keeps one TCP session open, times the connection set-up and how fast it recovers after a drop.",
                 transport="tcp", frame="extended", interval_ms=50, duration_s=600, threshold_ms=60, length_choices=[60, 600, 3600],
                 idle_gaps_s=idle, idle_repeats=2),
-        _preset("Overnight soak",
-                "12-hour serial test with quiet-period checks (up to 10 minutes) mixed in. Summaries every 10 s.",
-                transport="serial", serial={"baud": 38400}, interval_ms=100, duration_s=12 * 3600, threshold_ms=60,
-                idle_gaps_s=[5, 30, 120, 600], idle_repeats=3, idle_mode="interleaved", summary_interval_s=10),
-        _preset("Back-to-back baseline",
-                "Two Pis joined by a null-modem cable (no radio). Measures the delay added by the Pis and adapters themselves.",
-                transport="serial", serial={"baud": 38400}, interval_ms=20, duration_s=60, threshold_ms=10, length_choices=[60, 600, 3600],
-                timeout_ms=200, rule={"percentile": 99, "max_loss_pct": 0}),
         _preset("GOOSE trip test - L2",
                 "Layer-2 GOOSE (Ethernet, VLAN priority 4) event round trip across the link. Pass = 99 % within 60 ms.",
                 transport="goose_l2", interval_ms=500, duration_s=300, threshold_ms=60, frame="extended", length_choices=[60, 300, 3600],
@@ -800,8 +792,12 @@ def _gen(name, description, streams, duration_s=30, steps=None, **rule):
 def generator_presets() -> List[dict]:
     S = lambda name, **k: {"name": name, **k}
     return [
-        _gen("Mirrored-Bits-like small frames", "A small message 200 times a second, like a protection signal, with round-trip probes. Shows delay and loss of tiny packets.",
-             [S("Trip-like UDP", type="udp", rate={"pps": 200}, size={"mode": "fixed", "size": 80}, rtt_probe_pps=20)], 60,
+        _gen(IP_STREAM,
+             "A trip-like UDP stream at the rate an SEL-300 class relay sends Mirrored Bits: 240 packets a second (1 per 1/4 cycle at 60 Hz). Real relays send "
+             "4-byte messages on a serial or fibre channel, not IP; over IP a converter or radio wraps them in Ethernet, IP and UDP headers. 66-byte frames "
+             "(without FCS) are the smallest this generator sends (24 bytes of test header on 42 bytes of headers); a tunnel (GRE, IPsec) adds more on the "
+             "way. About 0.13 Mb/s each direction sent. Not the Mirrored Bits protocol: for the serial channel itself use the SEL relay tests on the Tests screen. Runs 10 minutes; pass = loss 0.1 % or less, one-way delay 60 ms or less (needs both clocks synced) and jitter 10 ms or less. For a round-trip trip test or quiet-period checks over IP, use Quick link check or ＋ New test on the Tests screen.",
+             [S("Trip-like UDP", type="udp", rate={"pps": 240}, size={"mode": "fixed", "size": 66}, rtt_probe_pps=20)], 600,
              max_loss_pct=0.1, max_latency_ms=60, max_jitter_ms=10),
         _gen("SCADA / DNP3 polling", "Small polling requests and responses over TCP, both directions, like a SCADA master polling a remote site.",
              [S("Poll request (from → to)", type="tcp", rate={"pps": 20}, size={"mode": "range", "min": 40, "max": 250}),

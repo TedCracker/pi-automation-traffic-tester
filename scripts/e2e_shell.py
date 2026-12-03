@@ -89,7 +89,7 @@ def main():
             check(f"[{tag}] Tests shows the finished verdict", pg.locator("#runBanner .banner").count() >= 1 or "PASS" in pg.inner_text("#main") or "FAIL" in pg.inner_text("#main") or "Finished" in pg.inner_text("#main") or "Stopped" in pg.inner_text("#main"))
             pg.click("[data-testid=tb-clear]"); time.sleep(0.8)
             check(f"[{tag}] Clear returns the bar to READY and Tests to the list", pg.inner_text("[data-testid=tb-word]") == "READY" and pg.locator(".pcard").count() > 0 and pg.inner_text("[data-testid=tb-time]") == "00:00:00")
-            check(f"[{tag}] Tests lists test sets in groups", pg.locator("[data-testid=tests-group-da]").count() == 1 and pg.locator("[data-testid=tests-group-link]").count() == 1 and pg.locator("[data-testid=tests-group-mine]").count() == 1)
+            check(f"[{tag}] Tests lists test sets in groups", pg.locator("[data-testid=tests-group-fan]").count() == 1 and pg.locator("[data-testid=tests-group-link]").count() == 1 and pg.locator("[data-testid=tests-group-mine]").count() == 1)
             check(f"[{tag}] the finished run is in Last results on Home", (pg.locator("[data-tab=home]:visible").first.click() or True) and pg.wait_for_selector("[data-testid=home-result]", timeout=8000) is not None and "Shell e2e UDP" in pg.inner_text("[data-testid=home-results]"))
             # ---- Start on the Generator / Sniffer screens drives their own start
             for t, sel in (("generator", "gen-start"), ("sniffer", "sniff-start")):

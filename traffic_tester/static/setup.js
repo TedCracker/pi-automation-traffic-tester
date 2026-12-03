@@ -93,9 +93,9 @@ function drawStep() {
 
 // ---------------------------------------------------------------- the one-page form (newtest.js)
 const EXTRAS = { job: el => Job.line(el), jobValue: () => Job.value() };
-async function openPage(id, mode) {
+async function openPage(id, mode, draft = null) {
   const body = $('#stepBody', $('#main')); if (!body) return;
-  const p = id != null ? S.profiles.find(x => x.id === id) : null;
+  const p = id != null ? S.profiles.find(x => x.id === id) : draft;
   if (id != null && !p) { S.wizard.nt = null; return drawStep(); }
   S.wizard.nt = { id, mode }; S.sel = p || null;
   if (p && isTestset(p)) {                                // a test set: one screen for the applications, their targets, the run and the result
@@ -117,6 +117,7 @@ const create = () => openPage(null, 'new');
 const edit = id => openPage(id, 'edit');
 const pick = id => { setLoaded(id); return openPage(id, 'run'); };
 export const openTest = pick;
+export const openDraft = draft => openPage(null, 'new', draft);       // a ready-filled New test page that is not a saved test
 
 // Start from anywhere: open the test on this screen and press its Start as soon as the checks pass (stops when the checks fail, or the page changes).
 export async function autoRun(id, alive = () => true) {

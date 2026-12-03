@@ -329,4 +329,4 @@ def test_sel400_paced_preset_is_sel_paced_and_says_it_is_not_wire_compatible():
     text = p["description"] + " " + " ".join(p["info"].values())
     assert "not wire-compatible with SEL relays" in text.lower() or "NOT wire-compatible with SEL relays" in text
     assert "not a radio throttle" in text
-    assert ps["DER trip — Mirrored Bits mode"]["mirrored"]["codec"] == "trip"          # the Timed preset keeps its codec
+    assert ps["SEL-351 / 751 / 651R class (300 series) — 240 msg/s @60 Hz"]["mirrored"]["codec"] == "trip"          # the Timed preset keeps its codec

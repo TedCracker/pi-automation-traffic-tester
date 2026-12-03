@@ -38,7 +38,7 @@ def pair(tmp_path_factory):
 
 
 def _profile(ports, **gen):
-    p = next(x for x in _http(ports["A"], "GET", "/api/profiles") if x["name"].startswith("Mirrored-Bits-like"))
+    p = next(x for x in _http(ports["A"], "GET", "/api/profiles") if x["name"].startswith("SEL-300-rate trip stream"))
     p.pop("id")
     p["gen"].update(duration_s=30, peer_api=f"127.0.0.1:{ports['B']}", **gen)
     p["net"]["peer_host"] = ""                                             # only the web address is given: the data address defaults to it

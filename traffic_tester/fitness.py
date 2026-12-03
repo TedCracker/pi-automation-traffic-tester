@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from typing import List, Optional
 
-from .profiles import validate_profile
+from .profiles import SOAK_24H, validate_profile
 
 CHECK = "The value was written from memory: check it against the current edition of the standard before you rely on it. This test does not show compliance with any standard."
 NEED = "Two Pis, one on each side of the network or link you are judging (pick them under Path). Nothing else is needed: no clock sync, no GPS, no devices."
@@ -53,6 +53,17 @@ def _tt_preset(cls: str, ms: int, use: str) -> dict:
                 avail={})
 
 
+def serial_soak() -> dict:
+    """The serial form of the 24 h soak (it took over from the "Overnight soak" preset). A starting point for the New test page, not a saved test:
+    availability / unavailable seconds are worked out for network traffic only."""
+    return validate_profile({
+        "name": "Soak · serial cable or radio",
+        "description": "Serial soak: a message every 100 ms with quiet-period checks (up to 10 minutes) mixed in, summaries every 10 s. Pass = 99 % within "
+                       "60 ms and no more than 0.1 % lost. Times every message; it does not work out unavailable seconds.",
+        "transport": "serial", "serial": {"baud": 38400}, "interval_ms": 100, "duration_s": 24 * 3600, "length_choices": [3600, 12 * 3600, 24 * 3600],
+        "threshold_ms": 60, "idle_gaps_s": [5, 30, 120, 600], "idle_repeats": 3, "idle_mode": "interleaved", "summary_interval_s": 10})
+
+
 def fitness_presets() -> List[dict]:
     out = [_tt_preset(*c) for c in TT_CLASSES]
     out.append(_set(
@@ -85,11 +96,12 @@ def fitness_presets() -> List[dict]:
                  "start it), here applied to packets: the standard itself is written for transmission paths. " + CHECK)
     for label, secs, lengths in (("24 h", 86400, (3600, 43200, 86400)), ("7 days", 7 * 86400, (86400, 3 * 86400, 7 * 86400))):
         out.append(_set(
-            f"Soak · availability over {label}",
+            SOAK_24H if secs == 86400 else f"Soak · availability over {label}",
             f"Leave it running for {label}: errored and severely errored seconds, unavailable time, availability and every outage. Example targets: edit them.",
             [_stream("Trip-like stream", {"pps": 20}, 80, 2, max_loss_pct=0.1, max_latency_ms=60, latency_percentile=99, min_availability_pct=99.9)],
             {"what": f"How available the network really is over {label}: fades, cell re-selections, night-time maintenance and other events a ten-minute test never sees.",
-             "how": soak_how + (" Charts of runs longer than a day keep one point every 10 seconds; availability is still worked out from every second." if secs > 86400 else ""),
+             "how": soak_how + (" Serial line instead: \u201cSerial cable or radio instead\u201d on this page opens a serial trip test (a message every 100 ms for 24 h or 12 h, "
+                                "quiet checks up to 10 minutes mixed in); it times every message but does not work out unavailable seconds." if secs == 86400 else "") + (" Charts of runs longer than a day keep one point every 10 seconds; availability is still worked out from every second." if secs > 86400 else ""),
              "need": soak_need, "pass_means": soak_pass,
              "typical": "Acceptance of a new link before it is put into service."},
             duration_s=secs, lengths=lengths))

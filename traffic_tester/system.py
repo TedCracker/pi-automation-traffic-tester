@@ -190,6 +190,9 @@ def _clock_probe() -> dict:
                     st["ref_ip"] = ip if re.fullmatch(r"\d+\.\d+\.\d+\.\d+", ip) else ref_ip_from_id(ref.group(1))        # chrony may print the server's NAME in the brackets
                 if strat:
                     st["stratum"] = int(strat.group(1))
+                rd = re.search(r"Root delay\s*:\s*([\d.]+) seconds", out)
+                if rd:              # round trip to the time source: its half bounds how well this clock can be set
+                    st["root_delay_ms"] = round(float(rd.group(1)) * 1000.0, 3)
         except (OSError, subprocess.SubprocessError, ValueError):
             pass
     if st["source"] == "none" and shutil.which("timedatectl"):
@@ -311,6 +314,33 @@ def interfaces() -> List[dict]:
         out.append({"name": n, "wired": not os.path.exists(os.path.join(p, "wireless")) and not n.startswith(("wl", "docker", "br-", "veth")) and _is_ethernet(p),
                     "up": _read(os.path.join(p, "operstate")) in ("up", "unknown"), "mac": _read(os.path.join(p, "address"))})
     return out
+
+
+_ipv4_cache: tuple = (0.0, {})
+
+
+def parse_ipv4_by_iface(text: str) -> dict:
+    """`ip -o -4 addr show` -> {port name: [addresses, in the order listed]}."""
+    out: dict = {}
+    for line in (text or "").splitlines():
+        m = re.match(r"^\d+:\s+([^\s@]+)(?:@\S+)?\s+inet\s+(\d+\.\d+\.\d+\.\d+)", line)
+        if m:
+            out.setdefault(m.group(1), []).append(m.group(2))
+    return out
+
+
+def ipv4_by_iface() -> dict:
+    """All IPv4 addresses per port (the ioctl only gives the first one). Kept for a few seconds; {} when `ip` is not there."""
+    global _ipv4_cache
+    t, got = _ipv4_cache
+    if t and time.monotonic() - t < 5.0:
+        return got
+    try:
+        got = parse_ipv4_by_iface(subprocess.run(["ip", "-o", "-4", "addr", "show"], capture_output=True, text=True, timeout=3).stdout)
+    except (OSError, subprocess.SubprocessError):
+        got = {}
+    _ipv4_cache = (time.monotonic(), got)
+    return got
 
 
 # ---------------------------------------------------------------- the test ports of this Pi (New test, row 1)

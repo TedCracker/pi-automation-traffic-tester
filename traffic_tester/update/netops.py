@@ -1221,7 +1221,9 @@ def clock_text(mode: str, server: Optional[str] = None) -> str:
     if mode == "serve":
         lines += ["# This Pi is the clock source for the other Pis and the laptop (never the 5G link under test).", "local stratum 10"]
     elif mode == "client":
-        lines += [f"server {server} iburst prefer minpoll 0 maxpoll 4"]
+        # Step (do not creep) whenever this clock is more than 1 s off, at any time: with Debian's "makestep 1 3" a Pi whose source jumped
+        # later stayed hours behind for days. Read after chrony.conf's own makestep, so this one counts.
+        lines += [f"server {server} iburst prefer minpoll 0 maxpoll 4", "makestep 1 -1"]
     lines += [f"allow {r}" for r in PRIVATE_RANGES]
     return "\n".join(lines) + "\n"
 

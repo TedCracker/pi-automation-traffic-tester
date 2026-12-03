@@ -8,6 +8,7 @@ import time
 import pytest
 
 from traffic_tester import baseline as BL, compare as CMP, factory, plan as PL, profiles as P, system
+from traffic_tester.fitness import serial_soak
 from traffic_tester.store import Store
 from tests.netfix import Pi, free_udp_port
 
@@ -80,8 +81,10 @@ def test_new_serial_tests_are_38400_and_automatic():
 
 def test_built_in_serial_presets():
     pre = {p["name"]: p for p in P.builtin_presets()}
-    for n in ("DER trip test", "Overnight soak", "Back-to-back baseline", "DER trip — Mirrored Bits mode"):
+    for n in ("DER trip test", "SEL-351 / 751 / 651R class (300 series) — 240 msg/s @60 Hz"):
         assert pre[n]["serial"] == {**pre[n]["serial"], "baud": 38400, "port": "auto"}, n
+    for p in (serial_soak(), BL.part_profiles()[0]):                               # what took over from "Overnight soak" / "Back-to-back baseline"
+        assert p["serial"] == {**p["serial"], "baud": 38400, "port": "auto"}, p["name"]
     orbit = pre["DER transfer trip — Orbit radio (2 s budget)"]
     assert orbit["serial"]["baud"] == 19200                                        # tied to the radio's port: not changed behind anyone's back
     assert "match the radio's serial port" in orbit["info"]["need"] and "38400 recommended" in orbit["info"]["need"]
@@ -221,6 +224,28 @@ def test_the_set_runs_all_three_saves_the_baseline_and_a_second_run_is_compared(
             else:
                 assert all(x["vs"].startswith("vs baseline:") for x in parts), parts
                 assert s["set"]["replaces"] and not s["set"]["saved"]            # saving now would drop the first run's baseline: the page asks
+    finally:
+        a.st.baseline.stop()
+        a.stop()
+        b.stop()
+
+
+@pytest.mark.skipif(shutil.which("socat") is None, reason="needs socat for a serial pair")
+def test_serial_only_runs_just_the_serial_part_and_saves_its_baseline(monkeypatch, cable):
+    monkeypatch.setenv("TT_ASSUME_SYNCED", "1")
+    monkeypatch.setattr(BL, "direct_address", lambda *a, **k: pytest.fail("serial only never looks for an Ethernet cable"))
+    a, b = Pi("pi1"), Pi("pi2")
+    try:
+        a.st.peers.add_manual(b.addr, "")
+        real = factory.resolve_serial_port
+        monkeypatch.setattr(factory, "resolve_serial_port", lambda p: cable[1] if factory.is_auto(p) else real(p))
+        monkeypatch.setattr(factory, "remember_serial_port", lambda p: None)
+        a.st.baseline.profiles = short_parts(cable)
+        a.st.baseline.start("pi2", "eth9", serial_only=True)                        # a chosen Ethernet port does not matter either
+        a.st.baseline.wait(60)
+        s = a.st.baseline.state()["set"]
+        assert s["serial_only"] and s["note"] == "" and [(x["name"], x["status"]) for x in s["parts"]] == [(P.BASELINE_SERIAL, "finished")], s
+        assert len(a.st.baseline.save()["saved"]) == 1 and len(a.runs()) == 1
     finally:
         a.st.baseline.stop()
         a.stop()

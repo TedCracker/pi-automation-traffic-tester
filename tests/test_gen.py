@@ -177,7 +177,7 @@ def test_verdict_nothing_sent_or_received_and_rate_shortfall():
 # ---------------------------------------------------------------- profiles / report
 def test_generator_profiles_valid_and_validated():
     gens = [p for p in P.builtin_presets() if p["kind"] == "generator"]
-    assert {p["name"] for p in gens} >= {"Mirrored-Bits-like small frames", "SCADA / DNP3 polling", "Video / CCTV stream", "Fill a 5G link", "IMIX (mixed packet sizes)", "Burst stress"}
+    assert {p["name"] for p in gens} >= {"SEL-300-rate trip stream over IP (240/s)", "SCADA / DNP3 polling", "Video / CCTV stream", "Fill a 5G link", "IMIX (mixed packet sizes)", "Burst stress"}
     assert all(p["transport"] == "generator" and p["builtin"] for p in gens)
     for bad in ({"rate": {}}, {"rate": {"pps": 1, "mbps": 1}}, {"size": {"size": 5}}, {"burst_packets": 0}, {"dst_mac": "zz"}):
         with pytest.raises(ValueError):

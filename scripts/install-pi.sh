@@ -225,6 +225,7 @@ if [ -d /etc/chrony ]; then
       echo "# Written by Pi Automation Traffic Tester install-pi.sh. Which Pi is the time source is decided in the app (Settings), not here."
       echo "allow 10.0.0.0/8"; echo "allow 172.16.0.0/12"; echo "allow 192.168.0.0/16"
       [ -n "$NTP" ] && echo "server $NTP iburst prefer minpoll 0 maxpoll 4"
+      [ -n "$NTP" ] && echo "makestep 1 -1"
     } > "$CHRONY"
     [ "$HAVE_SYSTEMD" -eq 1 ] && systemctl restart chrony 2>/dev/null || true
   fi

@@ -8,7 +8,8 @@ const timers = new Map();
 
 export const listPeers = () => api('/peers');
 
-export const clockText = c => !c ? 'clock unknown' : c.synced ? `clock synced${c.offset_ms != null ? ' ±' + Math.abs(c.offset_ms).toFixed(1) + ' ms' : ''}` : 'not synced';
+const spanText = ms => ms >= 3600e3 ? (ms / 3600e3).toFixed(1) + ' h' : ms >= 60e3 ? (ms / 60e3).toFixed(1) + ' min' : (ms / 1000).toFixed(1) + ' s';
+export const clockText = c => !c ? 'clock unknown' : c.synced && Math.abs(c.offset_ms || 0) > 1000 ? 'clock off by ' + spanText(Math.abs(c.offset_ms)) : c.synced ? `clock synced${c.offset_ms != null ? ' ±' + Math.abs(c.offset_ms).toFixed(1) + ' ms' : ''}` : 'not synced';
 
 // Runs fn every REFRESH_MS while the card is on screen and the tab is visible; stops by itself when the card is gone.
 function autoRefresh(key, el, fn) {
@@ -123,7 +124,7 @@ function peerRow(p, me) {
   const needsPw = p.auth === 'needs_password';
   const tags = [
     p.reachable ? pill('pass', '✓ reachable', 'peer-reachable') : pill('fail', '✗ not reachable', 'peer-reachable'),
-    p.reachable ? pill(p.clock && p.clock.synced ? 'pass' : 'na', clockText(p.clock), 'peer-clock') : '',
+    p.reachable ? pill((p.clock_check || {}).level === 'bad' ? 'fail' : p.clock && p.clock.synced ? 'pass' : 'na', clockText(p.clock), 'peer-clock') : '',
     p.busy ? pill('run', 'busy with a test', 'peer-busy') : '',
     needsPw ? pill('fail', 'needs password', 'peer-needs-password') : p.password_required && p.reachable ? pill('na', p.has_password ? 'password saved' : 'has a password', 'peer-password-state') : '',
   ].join(' ');
@@ -132,6 +133,7 @@ function peerRow(p, me) {
     <div class="row sp"><b data-testid="peer-name">${esc(p.name)}</b><small class="muted">${esc(p.version ? 'version ' + p.version : '')}</small></div>
     <small class="muted" data-testid="peer-address">${esc(p.host)}:${esc(p.port)}${p.hardware ? ' · ' + esc(p.hardware) : ''} · ${esc(how)}</small>
     <div class="peer-tags">${tags}</div>
+    ${p.reachable && p.clock_check && p.clock_check.text ? `<small class="${p.clock_check.level === 'bad' ? 'peer-err clk-bad' : 'peer-warn'}" data-testid="peer-clock-warning">${esc(p.clock_check.text)}</small>` : ''}
     ${!p.reachable && p.error ? `<small class="peer-err" data-testid="peer-error">${esc(p.error)}</small>` : ''}
     ${needsPw ? '<small class="peer-err">This Pi has a web password. Set it here so this Pi can control it.</small>' : ''}
     <div class="peer-acts">

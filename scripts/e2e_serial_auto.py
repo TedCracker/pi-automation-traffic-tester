@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Two app instances in a private network namespace, joined by a socat pty pair ("the null-modem cable") and loopback ("the Ethernet cable").
 Each instance sees only its own end as a serial adapter, so "auto" really resolves on each side. Drives the browser: New test defaults, a
-Back-to-back baseline run, and the whole "Ethernet + serial baseline" set twice at its real lengths (about 3 minutes each).
+the baseline set's serial only run, and the whole "Ethernet + serial baseline" set twice at its real lengths (about 3 minutes each).
 Prints 'CHECK name | pass/FAIL | evidence'. Screenshots -> docs/dev/serial-auto-shots/"""
 import json, os, signal, subprocess, sys, tempfile, time, urllib.request
 from playwright.sync_api import sync_playwright
@@ -80,19 +80,17 @@ def main():
         check("new serial test: the 38400 chip is the chosen one", pg.get_attribute("[data-testid=nt-baud-38400]", "aria-pressed") == "true")
         time.sleep(2.0)
         pg.screenshot(path=f"{SHOTS}/new-test.png", full_page=True)
-        # ------------------------------------------------ the built-in Back-to-back baseline: live view, result, report
+        # ------------------------------------------------ serial only (it replaced the Back-to-back baseline preset): live view, result, report
         tests_page(pg)
-        pg.locator(".pcard:has-text('Back-to-back baseline') [data-act=pick]").first.click(); pg.wait_for_selector("[data-testid=nt-page]")
-        pg.wait_for_selector("[data-nt=start]:not([disabled])", timeout=20000); pg.click("[data-nt=start]")
-        pg.wait_for_selector("[data-testid=run-serial-port]:has-text('/dev/')", timeout=20000)
-        live = txt(pg, "[data-testid=run-serial-port]")
-        check("live view names the port picked at both ends", ends[0] in live and ends[1] in live and "picked automatically" in live, live)
+        pg.click("[data-testid=baseline-open]"); pg.wait_for_selector("[data-testid=baseline-start]:not([disabled])", timeout=10000)
+        pg.check("[data-testid=baseline-serial-only]"); pg.click("[data-testid=baseline-start]")
+        pg.wait_for_selector("[data-testid=baseline-set][data-state=run]", timeout=20000)
         pg.screenshot(path=f"{SHOTS}/live.png", full_page=True)
-        for _ in range(120):
-            if not http(A, "GET", "/api/status")["run"]["running"]: break
-            time.sleep(1)
+        pg.wait_for_selector("[data-testid=baseline-set][data-state=done]", timeout=150000)
+        s = http(A, "GET", "/api/baseline")["set"]
+        check("serial only: one part, finished", [p["status"] for p in s["parts"]] == ["finished"] and s["serial_only"], s["parts"])
         rid = http(A, "GET", "/api/runs")[0]["id"]; r = http(A, "GET", f"/api/runs/{rid}")
-        check("Back-to-back baseline at 38400 over the pair passes and records the ports", r["verdict"] == "PASS" and r["profile"]["serial"]["baud"] == 38400
+        check("serial only at 38400 over the pair passes and records the ports", r["verdict"] == "PASS" and r["profile"]["serial"]["baud"] == 38400
               and r["summary"]["serial_ports"] == {"port": ends[0], "auto": True, "far_port": ends[1]}, (r["verdict"], r["summary"].get("serial_ports"), r["summary"].get("rtt_ms")))
         pg.goto(f"http://127.0.0.1:{A}/#results"); time.sleep(1.0); pg.locator(f"tr[data-run='{rid}']").click()
         pg.wait_for_selector("[data-testid=result-serial-port]", timeout=10000)
@@ -102,9 +100,29 @@ def main():
         open(f"{TMP}/r.pdf", "wb").write(pdf)
         text = subprocess.run(["pdftotext", f"{TMP}/r.pdf", "-"], capture_output=True, text=True).stdout
         check("the PDF report names the serial ports used", "Serial ports used" in text and ends[0] in text, [l for l in text.splitlines() if "Serial ports" in l])
+        # ------------------------------------------------ 24 h soak page -> "Serial cable or radio instead" (it took over from the Overnight soak preset)
+        tests_page(pg)
+        n_profiles = len(http(A, "GET", "/api/profiles"))
+        pg.locator(".pcard:has-text('Soak · availability over 24 h') [data-act=pick]").first.click(); pg.wait_for_selector("[data-testid=ts-serial]", timeout=15000)
+        time.sleep(1.0); pg.evaluate("window.scrollTo(0,0)"); pg.screenshot(path=f"{SHOTS}/soak-page.png", full_page=False)
+        pg.click("[data-testid=ts-serial]"); pg.wait_for_selector("[data-testid=nt-page]", timeout=15000); time.sleep(1.5)
+        line = txt(pg, "[data-testid=nt-line-port]")
+        check("serial soak opens a filled-in New test page: serial, 38400, nothing saved", "38400" in line and len(http(A, "GET", "/api/profiles")) == n_profiles, line)
+        pg.wait_for_selector("[data-nt=start]:not([disabled])", timeout=20000); time.sleep(1.0)
+        pg.screenshot(path=f"{SHOTS}/soak-serial.png", full_page=True)
+        pg.click("[data-nt=start]"); pg.wait_for_selector("[data-testid=run-serial-port]:has-text('/dev/')", timeout=20000); time.sleep(8)
+        run = http(A, "GET", "/api/runs")[0]; r = http(A, "GET", f"/api/runs/{run['id']}")
+        got = {k: r["profile"][k] for k in ("name", "transport", "interval_ms", "duration_s", "idle_gaps_s", "idle_mode")}
+        check("it runs as the serial soak: 100 ms, 24 h, quiet checks up to 10 min mixed in", got == {"name": "Soak · serial cable or radio", "transport": "serial", "interval_ms": 100,
+              "duration_s": 86400, "idle_gaps_s": [5, 30, 120, 600], "idle_mode": "interleaved"}, got)
+        http(A, "POST", f"/api/runs/{run['id']}/stop", {})
+        for _ in range(60):
+            if not http(A, "GET", "/api/status")["run"]["running"]: break
+            time.sleep(0.5)
         # ------------------------------------------------ the set, twice, real lengths
         tests_page(pg); pg.screenshot(path=f"{SHOTS}/tests-list.png", full_page=True)
         pg.click("[data-testid=baseline-open]"); pg.wait_for_selector("[data-testid=baseline-start]:not([disabled])", timeout=10000)
+        pg.uncheck("[data-testid=baseline-serial-only]")
         pg.screenshot(path=f"{SHOTS}/set-setup.png", full_page=True)
         s = run_set(pg, "first")
         got = [(p["status"], p["pass"], p.get("numbers"), p.get("serial"), p["error"]) for p in s["parts"]]

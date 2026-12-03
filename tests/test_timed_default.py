@@ -11,7 +11,7 @@ from traffic_tester import profiles as P
 from traffic_tester.mbemu import engine as E
 from traffic_tester.store import Store
 
-PRESET = "DER trip — Mirrored Bits mode"
+PRESET = "SEL-351 / 751 / 651R class (300 series) — 240 msg/s @60 Hz"
 
 
 def _mb(codec=None, **kw):

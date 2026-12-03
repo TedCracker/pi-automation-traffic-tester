@@ -63,6 +63,8 @@ def same_subnet24(a: str, b: str) -> bool:
 def choose_address(from_ips: List[str], to_ips: List[str], fallback: str = "") -> str:
     """Which of `to_ips` should a Pi that owns `from_ips` use to reach it: one on the same /24, else the fallback (the address we already
     reach it at), else the first one."""
+    if fallback and any(same_subnet24(f, fallback) for f in from_ips):       # the address that is known to answer, when it is on a shared network, beats an older one
+        return fallback
     for t in to_ips:
         if any(same_subnet24(f, t) for f in from_ips):
             return t
@@ -105,8 +107,10 @@ class Identity:
 
     @staticmethod
     def ips() -> List[str]:
+        """Every IPv4 address of this Pi: first the main one of each port (wired first), then the further ones (a port can carry both the
+        direct-cable address and the radio network's address; the other Pi must know them all)."""
         from .gen import node as gnode
-        out, seen = [], set()
+        out, seen, up = [], set(), []
         ifs = sorted(system.interfaces(), key=lambda i: (not i["wired"], i["name"]))
         for i in ifs:
             if not i["up"]:
@@ -119,6 +123,13 @@ class Identity:
             if ip and ip not in seen and not ip.startswith("127."):
                 seen.add(ip)
                 out.append(ip)
+                up.append(i["name"])
+        more = system.ipv4_by_iface() if up else {}
+        for name in up:
+            for ip in more.get(name, []):
+                if ip not in seen and not ip.startswith(("127.", "169.254.")):
+                    seen.add(ip)
+                    out.append(ip)
         return out
 
     def info(self, extra: Optional[dict] = None) -> dict:
@@ -275,7 +286,8 @@ class PeerRegistry:
     def _entry(self, base: dict) -> dict:
         st = self.state.get(base["id"], {})
         info = st.get("info") or {}
-        return {"id": base["id"], "name": info.get("name") or base.get("name") or base["host"], "host": base["host"], "port": base.get("port", DEFAULT_PORT),
+        return {"skew_ms": st.get("skew_ms"), "skew_unc_ms": st.get("skew_unc_ms"),
+                "id": base["id"], "name": info.get("name") or base.get("name") or base["host"], "host": base["host"], "port": base.get("port", DEFAULT_PORT),
                 "source": base.get("source", "manual"), "ips": info.get("ips") or base.get("ips") or [base["host"]],
                 "reachable": bool(st.get("reachable")), "version": info.get("version") or base.get("version") or "",
                 "clock": info.get("clock"), "busy": bool(info.get("busy")), "password_required": bool(info.get("password_required")),
@@ -291,7 +303,7 @@ class PeerRegistry:
                     continue
                 if k in out:
                     out[k]["source"] = "both"
-                    out[k]["ips"] = d.get("ips")
+                    out[k]["ips"] = list(dict.fromkeys(list(d.get("ips") or []) + list(out[k].get("ips") or [])))
                 else:
                     out[k] = dict(d)
             return list(out.values())
@@ -329,6 +341,9 @@ class PeerRegistry:
             return
         with self.lock:
             d = dict(d, seen=time.time())
+            old = self.mdns.get(d["id"])
+            if old and old.get("verified") and old["host"] in (d.get("ips") or []):       # a new announcement does not undo the address that answered
+                d["host"], d["verified"] = old["host"], True
             self.mdns[d["id"]] = d
         self._wake.set()
 
@@ -347,6 +362,7 @@ class PeerRegistry:
         with self.lock:
             pid = info["id"]
             entry = {"id": pid, "name": info.get("name") or host, "host": host, "port": port, "password": password or "", "added_at": time.strftime("%Y-%m-%dT%H:%M:%S")}
+            entry["ips"] = list(dict.fromkeys([host] + list(info.get("ips") or [])))
             self.manual = [m for m in self.manual if m["id"] != pid and not (m["host"] == host and m.get("port") == port)] + [entry]
             self._save()
             self.clients.pop(pid, None)
@@ -421,26 +437,72 @@ class PeerRegistry:
                 st["reachable"] = False
                 st["error"] = err or "no answer"
 
+    def _candidates(self, b: dict) -> List[str]:
+        """Other addresses this Pi may answer on, best first: networks this Pi is on come first. This Pi's own addresses are left out (both
+        Pis have 10.42.0.1 on their own hotspot). A password-protected Pi is only looked for on addresses IT reported, never on ones merely
+        announced on the network, so its password is not offered to a stranger."""
+        pid = b["id"]
+        with self.lock:
+            saved = next((m for m in self.manual if m["id"] == pid), None)
+            told = list((saved or {}).get("ips") or []) + list(((self.state.get(pid) or {}).get("info") or {}).get("ips") or [])
+        pool = told if (saved or {}).get("password") else list(b.get("ips") or []) + told
+        mine = self.me.ips()
+        out = [a for a in dict.fromkeys(pool) if a and a != b["host"] and a not in mine]
+        return sorted(out, key=lambda a: not any(same_subnet24(m, a) for m in mine))
+
+    def _adopt(self, pid: str, host: str, info: dict) -> None:
+        """Remember where this Pi really answers, and the addresses it has now (older ones are dropped), across a restart."""
+        with self.lock:
+            if pid in self.mdns:
+                self.mdns[pid]["host"], self.mdns[pid]["verified"] = host, True
+            m = next((m for m in self.manual if m["id"] == pid), None)
+            if m is None:
+                return
+            ips = list(dict.fromkeys([host] + list(info.get("ips") or [])))
+            if m["host"] != host or m.get("ips") != ips:
+                if m["host"] != host:
+                    log.info("peer %s: now reached at %s (the saved address %s did not answer)", m.get("name"), host, m["host"])
+                m["host"], m["ips"] = host, ips
+                self._save()
+
+    def _timed_info(self, host: str, port: int) -> Tuple[Optional[dict], str, Optional[float], Optional[float]]:
+        """(info, error, clock difference ms (that Pi minus this one), its uncertainty ms)."""
+        t0, m0 = time.time(), time.monotonic()
+        info, err = self._fetch_info(host, port)
+        took = time.monotonic() - m0
+        now_ms = (info or {}).get("now_ms")
+        if not isinstance(now_ms, (int, float)):
+            return info, err, None, None
+        return info, err, round(now_ms - (t0 + took / 2) * 1000.0, 1), round(took * 500.0, 1)
+
     def probe(self, pid: str) -> Optional[dict]:
         b = next((b for b in self._bases() if b["id"] == pid), None)
         if not b:
             return None
-        info, err = self._fetch_info(b["host"], int(b.get("port", DEFAULT_PORT)))
-        if info is None:                                            # a Pi with several addresses (Ethernet + Wi-Fi): the one we picked may not be reachable from here, try the others
-            for alt in b.get("ips") or []:
-                if alt == b["host"]:
-                    continue
-                i2, _ = self._fetch_info(alt, int(b.get("port", DEFAULT_PORT)))
-                if i2 is not None and i2.get("id") == pid:
-                    with self.lock:
-                        if pid in self.mdns:
-                            self.mdns[pid]["host"] = alt
-                    info, err, b = i2, "", {**b, "host": alt}
+        port = int(b.get("port", DEFAULT_PORT))
+        info, err, skew, unc = self._timed_info(b["host"], port)
+        if info is None or info["id"] != pid:      # a Pi with several addresses (cable, radio network, Wi-Fi): the saved one may be stale, try the others at once
+            found: Dict[str, tuple] = {}
+            others = self._candidates(b)
+            threads = [threading.Thread(target=lambda a=a: found.__setitem__(a, self._timed_info(a, port)), daemon=True) for a in others]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join(self.probe_timeout + 1)
+            for alt in others:
+                got = found.get(alt)
+                if got and got[0] is not None and got[0]["id"] == pid:
+                    info, err, skew, unc = got
+                    b = {**b, "host": alt}
                     break
         if info is not None and info["id"] != pid:                  # another Pi now answers at this address
-            self._record(pid, None, f"A different Pi ({info.get('name')}) answers at {b['host']} now.", b["host"], b.get("port", DEFAULT_PORT))
+            self._record(pid, None, f"A different Pi ({info.get('name')}) answers at {b['host']} now.", b["host"], port)
             return self.get(pid)
-        self._record(pid, info, err, b["host"], int(b.get("port", DEFAULT_PORT)))
+        self._record(pid, info, err, b["host"], port)
+        if info is not None:
+            self._adopt(pid, b["host"], info)
+            with self.lock:
+                self.state[pid]["skew_ms"], self.state[pid]["skew_unc_ms"] = skew, unc
         if info is not None and info.get("password_required"):
             self._check_auth(b, pid)
         elif info is not None:

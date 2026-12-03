@@ -82,8 +82,10 @@ class Store:
             if c not in cols:
                 self.db.execute(f"ALTER TABLE profiles ADD COLUMN {c} {ddl}")
         self._pin_old_mirrored_codec()
-        self._pin_old_mb_realism()
         self._pin_old_mb_rate()
+        self._retire_presets()              # after the rate pin (it reads the old built-in rows), before the realism pin (a kept copy is an own test)
+        self._pin_old_mb_realism()
+        self._pin_old_sel300_codec()
         rcols = {r["name"] for r in self.db.execute("PRAGMA table_info(runs)")}
         for c, ddl in (("group_id", "INTEGER"), ("leg", "TEXT")):        # tests with two directions at once: one run per direction, tied together by group_id
             if c not in rcols:
@@ -148,6 +150,74 @@ class Store:
             ov["mirrored"] = {**m, "settings": {**st, "rate_mode": "max", "relay_model": "", "timed_match": "rate"}}
             self.db.execute("UPDATE profiles SET override_json=? WHERE id=?", (json.dumps(ov), r["id"]))
         self.db.execute("INSERT INTO settings(key,value) VALUES('mb_rate_pinned', 'true') ON CONFLICT(key) DO NOTHING")
+
+    def _retire_presets(self):
+        """Built-ins that were merged or renamed (profiles.MERGED_PRESETS / RENAMED_PRESETS).  A merged one the user EDITED becomes their own test, exactly
+        as saved (same name, id and place); an untouched one is removed and, when the replacement gives the same kind of result (MERGED_BASELINES), its
+        baseline moves there.  A renamed one keeps its row."""
+        alias = self.get_setting("preset_alias", {}) or {}
+        for old, new in P.MERGED_PRESETS.items():
+            r = self.db.execute("SELECT * FROM profiles WHERE builtin=1 AND (preset_key=? OR (preset_key IS NULL AND name=?))",
+                                (P.preset_key(old), old)).fetchone()
+            if not r:
+                continue
+            if r["override_json"]:
+                saved = json.loads(r["json"])
+                try:
+                    p = P.validate_profile({**P.merge_profile(saved, json.loads(r["override_json"])), "builtin": False})
+                except ValueError:
+                    p = {**saved, "builtin": False}
+                p["name"] = r["name"]
+                self.db.execute("UPDATE profiles SET json=?, builtin=0, preset_key=NULL, override_json=NULL, updated_at=? WHERE id=?",
+                                (json.dumps(p), now(), r["id"]))
+            else:
+                self.db.execute("DELETE FROM profiles WHERE id=?", (r["id"],))
+                kind = P.MERGED_BASELINES.get(old)
+                if kind:
+                    alias[old] = new
+                    self._move_baseline(kind, old, new)
+        for old, new in P.RENAMED_PRESETS.items():
+            r = self.db.execute("SELECT * FROM profiles WHERE builtin=1 AND (preset_key=? OR (preset_key IS NULL AND name=?))",
+                                (P.preset_key(old), old)).fetchone()
+            if not r:
+                continue
+            clash = self.db.execute("SELECT id, json FROM profiles WHERE name=? AND id<>?", (new, r["id"])).fetchone()
+            if clash:                       # one of the user's own tests already has the new name: it gets another one
+                mine = self._unique_name(f"{new} (mine)")
+                self.db.execute("UPDATE profiles SET name=?, json=? WHERE id=?", (mine, json.dumps({**json.loads(clash["json"]), "name": mine}), clash["id"]))
+            self.db.execute("UPDATE profiles SET name=?, preset_key=? WHERE id=?", (new, P.preset_key(new), r["id"]))      # seed_builtins writes the new settings
+            alias[old] = new
+            self._move_baseline("generator", old, new)
+        if alias:
+            self.set_setting("preset_alias", alias)
+
+    def _move_baseline(self, kind: str, old: str, new: str):
+        b = self.get_setting("baselines", {}) or {}
+        if f"{kind}|{old}" in b:
+            b.setdefault(f"{kind}|{new}", b.pop(f"{kind}|{old}"))
+            self.set_setting("baselines", b)
+
+    def name_aliases(self) -> Dict[str, str]:
+        """Old built-in name -> new one, for results made before a merge / rename.  Not while one of the user's tests carries the old name."""
+        alias = self.get_setting("preset_alias", {}) or {}
+        if not alias:
+            return {}
+        with self.lock:
+            return {o: n for o, n in alias.items() if not self.db.execute("SELECT 1 FROM profiles WHERE name=?", (o,)).fetchone()}
+
+    def _pin_old_sel300_codec(self):
+        """The SEL-300 class test was Real Mirrored Bits load in 1.14.0 and is Timed by default now.  An EDITED one is stored as a difference from the
+        default, so write the old format into its edit, ONCE (marker)."""
+        if self.db.execute("SELECT 1 FROM settings WHERE key='mb_sel300_codec_pinned'").fetchone():
+            return
+        for r in self.db.execute("SELECT id, override_json FROM profiles WHERE builtin=1 AND preset_key=? AND override_json IS NOT NULL",
+                                 (P.preset_key(P.SEL300_PRESET),)).fetchall():
+            ov = json.loads(r["override_json"])
+            m = ov.get("mirrored") if isinstance(ov.get("mirrored"), dict) else {}
+            if ov and "codec" not in m:
+                ov["mirrored"] = {**m, "codec": "sim"}
+                self.db.execute("UPDATE profiles SET override_json=? WHERE id=?", (json.dumps(ov), r["id"]))
+        self.set_setting("mb_sel300_codec_pinned", True)
 
     def _next_position(self) -> float:
         r = self.db.execute("SELECT MAX(position) AS m FROM profiles").fetchone()
@@ -377,9 +447,22 @@ class Store:
         P.parse_import(doc)                                       # whole file validated before anything is changed
         dflt = self._defaults_by_key()
         by_name = {d["name"]: k for k, d in dflt.items()}
-        own, applied = [], 0
+        own, applied, retired_own = [], 0, {}
+        merged = {P.preset_key(o): o for o in P.MERGED_PRESETS}
+        renamed_keys = {P.preset_key(o): P.preset_key(n) for o, n in P.RENAMED_PRESETS.items()}
         for q in doc["profiles"]:
             key = q.get("preset_key") if q.get("builtin") else None
+            if q.get("builtin"):
+                old_key = key or P.preset_key(str(q.get("name") or ""))
+                if old_key in merged:                             # a file from before the merge: an edited one is the user's test, an untouched one is covered
+                    if q.get("edited"):
+                        retired_own[old_key] = q.get("name")
+                        own.append({**q, "builtin": False})
+                    continue
+                if old_key in renamed_keys:
+                    continue                                      # the old read-only built-in: the renamed one is already here
+                if old_key == P.preset_key(P.SEL300_PRESET) and q.get("edited") is False:
+                    continue                                      # untouched in the file: never turn the old default format into an edit
             if q.get("builtin") and (key in dflt or q.get("name") in by_name):
                 key = key if key in dflt else by_name[q["name"]]
                 if self._apply_preset_import(key, q):
@@ -392,7 +475,11 @@ class Store:
                 if self.db.execute("SELECT 1 FROM profiles WHERE name=?", (p["name"],)).fetchone():
                     p["name"] = self._unique_name(f"{p['name']} (imported)")
             out.append(self.create_profile(p, unique=True))
-        self.import_state(doc.get("test_state"), {p["name"]: p["id"] for p in out}, [(q.get("name"), p["name"]) for q, p in zip(own, out)])
+        state = doc.get("test_state")
+        if isinstance(state, dict):                               # the file may still name a merged / renamed built-in by its old key
+            ref = lambda k: retired_own.get(k) or renamed_keys.get(k, k)
+            state = {f: [ref(k) if isinstance(k, str) else k for k in (state.get(f) or [])] for f in ("hidden", "order")}
+        self.import_state(state, {p["name"]: p["id"] for p in out}, [(q.get("name"), p["name"]) for q, p in zip(own, out)])
         self.last_import = {"presets_updated": applied}
         return out
 

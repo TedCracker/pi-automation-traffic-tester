@@ -22,6 +22,7 @@ from starlette.middleware.gzip import GZipMiddleware
 from . import __version__, changelog, engine, factory, mbrun, plan as PL, orchestrate as OR, profiles as P, system
 from . import clock as CK, peers as PE
 from . import baseline as BL
+from .fitness import serial_soak
 from . import compare as CMP
 from . import radio as RADIO, repeats as RPT
 from .netcfg import api as netapi, watchdog as netwd
@@ -288,7 +289,7 @@ def create_app(data_dir: str, role: Optional[str] = None) -> FastAPI:
         """Open to anyone on the network (like /api/status): who this Pi is. The other Pis (and the discovery list) read it."""
         st.gen_orphan_check()
         r = st.runs.status()
-        return st.me.info({"clock": system.clock_state(), "busy": bool(r.get("running")) or st.gen_node.busy(), "password_required": bool(st.pw_hash()),
+        return st.me.info({"clock": system.clock_state(), "now_ms": round(time.time() * 1000.0, 1), "busy": bool(r.get("running")) or st.gen_node.busy(), "password_required": bool(st.pw_hash()),
                            "hardware": (system.pi_model() or {}).get("model")})
 
     @app.get("/api/pi")
@@ -317,13 +318,18 @@ def create_app(data_dir: str, role: Optional[str] = None) -> FastAPI:
         st.reflectors.apply_default_ports(old, ports)
         return {"ports": ports, "reflector": st.reflectors.status()}
 
+    def _with_clock_check(peers: list) -> list:
+        """Each Pi of the list with whether one-way delay between it and this Pi can be trusted (clock.compare)."""
+        mine, ips = system.clock_state(), st.me.ips()
+        return [dict(p, clock_check=CK.compare(mine, ips, p, st.me.name)) for p in peers]
+
     @app.get("/api/peers")
     def peers_list():
-        return {"me": {"id": st.me.id, "name": st.me.name, "ips": st.me.ips(), "port": st.port}, "peers": st.peers.list(), "discovery_error": st.discovery.error}
+        return {"me": {"id": st.me.id, "name": st.me.name, "ips": st.me.ips(), "port": st.port}, "peers": _with_clock_check(st.peers.list()), "discovery_error": st.discovery.error}
 
     @app.post("/api/peers/refresh")
     def peers_refresh():
-        return {"peers": st.peers.refresh()}
+        return {"peers": _with_clock_check(st.peers.refresh())}
 
     @app.post("/api/peers")
     def peers_add(body: dict = Body(...)):
@@ -658,6 +664,10 @@ def create_app(data_dir: str, role: Optional[str] = None) -> FastAPI:
         leg0 = st.runs.legs[0] if st.runs.legs else None
         return {"run_id": rid, "run_ids": st.runs.run_ids(), "serial": ((leg0.info or {}).get("serial") or {}) if leg0 else {}}
 
+    @app.get("/api/soak-serial")
+    def soak_serial():
+        return serial_soak()
+
     # ------------------------------------------------------------ the "Ethernet + serial baseline" test set
     @app.get("/api/baseline")
     def baseline_state():
@@ -666,7 +676,8 @@ def create_app(data_dir: str, role: Optional[str] = None) -> FastAPI:
     @app.post("/api/baseline/start")
     def baseline_start(body: dict = Body(...)):
         try:
-            return st.baseline.start(str(body.get("pi") or ""), str(body.get("iface") or "auto"), controller=str(body.get("controller") or "")[:60])
+            return st.baseline.start(str(body.get("pi") or ""), str(body.get("iface") or "auto"), controller=str(body.get("controller") or "")[:60],
+                                     serial_only=body.get("serial_only") is True)
         except (Busy, BL.Busy) as e:
             raise HTTPException(409, str(e))
         except (factory.ConfigError, ValueError) as e:          # a PlanError is a ConfigError

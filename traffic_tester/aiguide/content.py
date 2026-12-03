@@ -54,6 +54,7 @@ VIEWS: Dict[str, dict] = {
             C("setup-open-<test name>", "<test name>: open what this test checks and how it works", "The card itself (tap anywhere on it except its buttons): opens the information sheet of that test. Example: setup-open-quick-link-check."),
             C("setup-rename--<test name>", "Rename", "The test's NAME on its card is a button: tap it, type the new name, Enter (or tap away) saves, Esc cancels. Names must be unique on this Pi. A built-in test keeps its link to its default: Reset to default brings the original name back."),
             C("baseline-open", "▶ Run", "Card 'Ethernet + serial baseline' in the group 'Link basics': opens the page of the baseline set (two Pis joined directly by an Ethernet and a null-modem cable)."),
+            C("baseline-serial-only", "Serial only (no Ethernet cable)", "Baseline set page: tick to run just the serial back-to-back test (null-modem cable, no Ethernet cable)."),
             C("baseline-pi", "The other Pi", "Baseline set page: the Pi at the other end of the cables."),
             C("baseline-iface", "Ethernet port on this Pi", "Baseline set page: normally 'Automatic (the cable to the other Pi)'."),
             C("baseline-start", "▶ Start", "Baseline set page: runs serial back-to-back, UDP trip-like and throughput one after another ('▶ Run again' after a run)."),
@@ -87,7 +88,7 @@ VIEWS: Dict[str, dict] = {
                   [("click", "setup-run--tcp-session-test"), ("click", "nt-head-traffic"), ("click", "setup-more-options")],
                   [("click", "setup-run--goose-trip-test-l2"), ("click", "nt-head-traffic"), ("click", "setup-more-options")],
                   [("click", "setup-run--goose-trip-test-l3-multicast"), ("click", "nt-head-traffic"), ("click", "setup-more-options")],
-                  [("click", "setup-run--der-trip-mirrored-bits-mode"), ("click", "nt-head-traffic"), ("click", "setup-more-options")],
+                  [("click", "setup-run--sel-351-751-651r-class-300-series-240-msg-s-60-hz"), ("click", "nt-head-traffic"), ("click", "setup-more-options")],
                   [("click", "setup-create-custom-test"), ("click", "nt-proto-udp-mb"), ("click", "nt-head-traffic"), ("click", "setup-more-options")],
                   [("click", "setup-create-custom-test"), ("click", "nt-type-ip")]],
         purpose="ONE page that creates a test, edits a saved test and runs one: '＋ New test' opens it empty (heading 'New test'), '▶ Run' and 'Edit' open it with that test (heading = the test's name). Four rows, always in this order, each with a header button that opens or closes it and a one-line summary of what is chosen: 1 Port, 2 Protocol, 3 From → To, 4 Traffic. Every row already has a sensible answer, so the shortest way is: keep Port on Automatic, pick the Protocol, tick the far Pi in row 3, press ▶ Start. "
@@ -113,7 +114,7 @@ VIEWS: Dict[str, dict] = {
             C("nt-rescan", "↻ Look again", "Row 1: lists the ports of this Pi again (after plugging a cable or a USB-serial adapter)."),
             C("nt-baud-9600", "9600", "Serial port only: 'Speed' chip. The speed must equal the radio / relay port setting."),
             C("nt-baud-19200", "19200", "Serial port only: 'Speed' chip (the DER transfer trip Orbit preset is shipped with it)."),
-            C("nt-baud-38400", "38400", "Serial port only: 'Speed' chip. The default of a new serial test and of the DER trip, soak and back-to-back presets."),
+            C("nt-baud-38400", "38400", "Serial port only: 'Speed' chip. The default of a new serial test and of the DER trip test, the serial soak and the baseline set."),
             C("nt-baud-other", "Other…", "Serial port only: opens a 'Speed (baud)' number field for any other speed (300 to 4,000,000)."),
             C("nt-proto-udp", "UDP", "Row 2 chip: UDP over Ethernet or Wi-Fi (the simplest place to start)."),
             C("nt-proto-tcp", "TCP", "Row 2 chip: one TCP session kept open; also times connect and recovery."),
@@ -321,6 +322,7 @@ VIEWS: Dict[str, dict] = {
             C("ts-name", "", "The test set's name."),
             C("ts-len-<seconds>", "1 min / 10 min / 1 h / 24 h", "Length choice of the 'all together' step (the number in the id is seconds, for example ts-len-600). The lit one is the length used."),
             C("ts-len-custom", "Other…", "Opens a box to type a length in minutes; shows the length when it is not one of the four."),
+            C("ts-serial", "Serial cable or radio instead ›", "Only on 'Soak · availability over 24 h': opens a ready-filled New test page for a serial soak (a message every 100 ms, quiet checks, 24 h or 12 h). It times every message; no unavailable seconds."),
             C("ts-more", "⋯", "Opens a sheet: Save as my test set (or Save changes for your own), Save a copy as my test set, Export, Hide this test (built-in) or Delete (your own)."),
             C("ts-path", "", "The PATH panel: From ⇄ To (for example pi1 ⇄ pi2). Every application runs between these two Pis."),
             C("ts-path-change", "Change", "Opens the From and To pickers; 'Done' closes them."),
@@ -743,7 +745,7 @@ CONDITIONAL = {
     "sniff-wb", "sniff-tapchip", "sniff-dfilter", "sniff-errors-only", "sniff-save", "sniff-counts", "sniff-list", "sniff-follow", "sniff-decode", "sniff-bytes", "sniff-flows", "sniff-done", "sniff-summary", "sniff-again", "sniff-close", "sniff-savesheet", "sniff-dfmsg", "sniff-open-*", "sniff-saved", "result-open-wb", "sheet-all", "sheet-shown", "sheet-keep",
     "gen-ed-close",
     # test set: sheets and the run / result states are reached by the sweep's variants or only while a run exists
-    "ts-from-host", "ts-to-host", "ts-edit-sheet", "ts-ed-name", "ts-ed-rate", "ts-ed-*", "ts-swap", "ts-add-sheet", "ts-lib-<id>", "ts-step-sheet", "ts-sheet-alone_s", "ts-sheet-fill_mbps", "ts-sheet-fill_s", "ts-more-sheet",
+    "ts-serial", "ts-from-host", "ts-to-host", "ts-edit-sheet", "ts-ed-name", "ts-ed-rate", "ts-ed-*", "ts-swap", "ts-add-sheet", "ts-lib-<id>", "ts-step-sheet", "ts-sheet-alone_s", "ts-sheet-fill_mbps", "ts-sheet-fill_s", "ts-more-sheet",
     "ts-m-save", "ts-m-dup", "ts-m-exp", "ts-m-hide", "ts-m-del", "sheet-rm", "sheet-ok", "sheet-cancel", "ts-step", "ts-state-<n>", "ts-verdict", "ts-measured", "ts-res-<n>", "ts-latency-<n>", "ts-loss-<n>",
     "ts-jitter-<n>", "ts-throughput-<n>", "ts-compare", "ts-cmp-<n>", "ts-report", "ts-job-edit", "ts-pdf", "ts-compare-btn", "ts-again", "ts-fill-s", "ts-tg-max_jitter_ms-<n>", "ts-tg-min_throughput_mbps-<n>",
     "nt-len-choices", "nt-len-<seconds>",
@@ -807,7 +809,7 @@ RECIPES: List[dict] = [
              see("The sheet closes and a message says 'Added <name>.'. The Pi is now in the 'To' list as '<name>' with '✓ answers · clock synced' ('✗ not answering' when it cannot be reached, 'password needed' when it has a web password you did not give: save it in Setup → Pis on this network → 'Set password'). If nothing answers, a red box 'Could not add it' (selector [data-testid=\"add-pi-error\"]) says why: wrong address, the app is not running there, or a firewall. To forget a Pi you added: Setup → Pis on this network → 'Remove'."),
          ]),
     dict(id="run-trip-serial", title="Run a trip test over serial (e.g. 60 ms limit, DER trip test)",
-         when="Radio or relay link with RS-232/485 USB-serial adapters on both Pis. The preset 'DER trip test' already uses 60 ms, 99 % and 38400 baud (click ▶ Run on its card, then do only the steps from 'tick the far Pi' on); 'Back-to-back baseline' and 'Overnight soak' use the same steps. The Pi you are on sends; the other Pi answers on its own serial port (a port can send or answer, not both at once).",
+         when="Radio or relay link with RS-232/485 USB-serial adapters on both Pis. The preset 'DER trip test' already uses 60 ms, 99 % and 38400 baud (click ▶ Run on its card, then do only the steps from 'tick the far Pi' on); a serial soak (recipe 'Run a 24-hour soak') uses the same steps. The Pi you are on sends; the other Pi answers on its own serial port (a port can send or answer, not both at once).",
          steps=[
              goto("tests", "On the Pi that sends"),
              NEW_TEST,
@@ -817,7 +819,7 @@ RECIPES: List[dict] = [
              click("nt-far-<name of the other Pi>", "<name of the other Pi>", "Row 3, under 'To': the Pi whose serial adapter is wired to the other side of the link (a serial test goes to ONE Pi, so these are radio buttons). Not in the list? Recipe 'Add another Pi to the list'. Its serial port is found automatically; to pick it, open 'Port on <name>' under the list (selector [data-testid=\"nt-far-port\"])."),
          ] + TRIP_COMMON_END),
     dict(id="run-trip-ethernet", title="Run a test from this Pi to another (round trip)",
-         when="The classic trip test between two Pis over IP: this Pi sends, the other Pi answers (every Pi always does: nothing to start or switch on there) and this Pi times every round trip. Presets on the cards: 'Quick link check' (1 min, UDP, a good first look), 'DER trip test (IP)' (10 min, UDP), 'TCP session test' (keeps one TCP session open and times connect and recovery). For the far Pi to send to this Pi instead, press '⇅ Swap' in row 3 (this Pi still starts the test and collects the numbers). Other directions and several Pis: recipes 'One way or both ways at once' and 'One Pi to two or more Pis'.",
+         when="The classic trip test between two Pis over IP: this Pi sends, the other Pi answers (every Pi always does: nothing to start or switch on there) and this Pi times every round trip. Presets on the cards: 'Quick link check' (1 min, UDP, a good first look), 'TCP session test' (keeps one TCP session open and times connect and recovery). For the far Pi to send to this Pi instead, press '⇅ Swap' in row 3 (this Pi still starts the test and collects the numbers). Other directions and several Pis: recipes 'One way or both ways at once' and 'One Pi to two or more Pis'.",
          steps=[
              goto("tests", "On the Pi that sends"),
              NEW_TEST,
@@ -879,31 +881,26 @@ RECIPES: List[dict] = [
              click("nt-proto-goose_l2", "GOOSE", "Row 2: 'GOOSE' = Layer 2 on plain Ethernet; 'Routed GOOSE' (selector [data-testid=\"nt-proto-goose_l3\"]) = Layer 3 multicast."),
              click("nt-far-<name of the other Pi>", "<name of the other Pi>", "Row 3, under 'To': the Pi at the other end (radio buttons: one Pi only). If it is already ticked leave it. Its network port is chosen automatically; addresses, VLAN and multicast groups are under 'More options' in row 4."),
          ] + TRIP_COMMON_END),
-    dict(id="run-baseline", title="Measure the Pis' own delay (back-to-back baseline)",
-         when="Two Pis joined directly by a null-modem cable, no radio. Shows how much delay the Pis and adapters add by themselves (limit 10 ms, 38400 baud).",
-         steps=[
-             see("Join the two USB-serial adapters with a null-modem cable."),
-             goto("tests", "On the Pi that sends"),
-             click("setup-run--back-to-back-baseline", "▶ Run", "Opens the New test page with the baseline test (38400 baud and the automatic serial port already set; its rows start closed, row 3 is open)."),
-             click("nt-far-<name of the other Pi>", "<name of the other Pi>", "Row 3, under 'To': the Pi at the other end of the null-modem cable (leave it if it is already ticked)."),
-         ] + TRIP_COMMON_END),
     dict(id="run-baseline-set", title="Ethernet + serial baseline: measure the two Pis before they go on the network",
-         when="Two Pis joined directly by an Ethernet cable and a null-modem serial cable. One click runs serial back-to-back (38400), a small-message UDP stream and a throughput step test (about 3 minutes), then the three results can be saved as the baseline that later network runs are compared with.",
+         when="Two Pis joined directly by an Ethernet cable and a null-modem serial cable. One click runs serial back-to-back (38400), a small-message UDP stream and a throughput step test (about 3 minutes), then the three results can be saved as the baseline that later network runs are compared with. With only the null-modem cable, tick Serial only: it measures the delay the Pis and adapters add by themselves (limit 10 ms).",
          steps=[
              see("Join the Ethernet ports with a cable (addresses in the same network: Setup → Network) and the two USB-serial adapters with a null-modem cable."),
              goto("tests", "On the Pi that sends"),
              click("baseline-open", "▶ Run", "On the card 'Ethernet + serial baseline' (group 'Link basics'): opens its page."),
              click("baseline-pi", "The other Pi", "Choose the Pi at the other end of the cables."),
+             see("No Ethernet cable? Tick 'Serial only (no Ethernet cable)' (selector [data-testid=\"baseline-serial-only\"]): only the serial part runs."),
              click("baseline-start", "▶ Start", "Runs the three parts one after another. The serial port is found on each Pi; 'Ethernet port on this Pi' (selector [data-testid=\"baseline-iface\"]) normally stays on Automatic. '■ Stop the set' (selector [data-testid=\"baseline-stop\"]) ends all of it."),
              see("Each part shows PASS or FAIL, its numbers and the serial ports used; 'Open result' (selector [data-testid=\"baseline-result-1\"]) opens it in Results. A note (selector [data-testid=\"baseline-note\"]) appears when no direct Ethernet path was found."),
              click("baseline-save", "Save as baseline", "Makes each finished result the baseline of its test."),
              see("Later, run the same set through the network: under each part (and each result) 'vs baseline: …' shows what changed. The pass limits are for the direct cables, so judge a network run by the change."),
          ]),
-    dict(id="run-soak", title="Run an overnight soak (12 h serial test)",
-         when="Preset 'Overnight soak': 12 hours, quiet-period checks up to 10 minutes mixed in, summary every 10 s. Needs a stable power supply; the test keeps running if the browser is closed.",
+    dict(id="run-soak", title="Run a 24-hour soak (availability over the network, or a serial soak)",
+         when="Test set 'Soak · availability over 24 h' (group Fitness): unavailable seconds, availability and every outage over UDP. For a serial cable or radio, the button 'Serial cable or radio instead' on its page opens a serial soak (100 ms, quiet checks up to 10 minutes, 24 h or 12 h; no unavailable seconds). Needs a stable power supply; the test keeps running if the browser is closed.",
          steps=[
              goto("tests", "On the Pi that sends"),
-             click("setup-run--overnight-soak", "▶ Run", "Opens the New test page with the soak test (serial; check the speed in row 1 if the radio is not at the preset speed)."),
+             click("setup-run--soak-availability-over-24-h", "▶ Run", "On the card 'Soak · availability over 24 h' (group 'Fitness')."),
+             see("Over the network: check From ⇄ To under Path, pick the length and press '▶ Run test'. For a serial link do the next steps instead."),
+             click("ts-serial", "Serial cable or radio instead ›", "Opens the New test page filled in for a serial soak (check the speed in row 1 if the radio is not at 38400)."),
              click("nt-far-<name of the other Pi>", "<name of the other Pi>", "Row 3, under 'To': the Pi at the other end (leave it if it is already ticked)."),
          ] + TRIP_COMMON_END),
     dict(id="manage-tests", title="Read, edit, rename, hide, reorder or delete a test on the Setup page",
@@ -919,7 +916,7 @@ RECIPES: List[dict] = [
          when="You want to know whether Mirrored Bits survives a link: each Pi is one end of a Mirrored Bits channel (8 transmit bits, 8 receive bits, ROK / RBAD / CBAD), sending a full message non-stop and checking every message it receives. The message format is our own, picked in the test settings: 'Timed (recommended)' (numbered, time-stamped frames: round trip of every frame, lost / out-of-order / corrupted told apart; pass judged on half the round trip, an estimate of the one-way time) or 'Real Mirrored Bits load' (SimCodec, nonstop like a relay channel: shows whether the channel stays up, ROK / RBAD / CBAD). Emulator-to-emulator only, not SEL wire-compatible. Serial, UDP or TCP; it is always one pair of Pis and always round trip ('Round trip, automatic'). The other Pi needs nothing started: it answers by itself, as the mirror image (PROTO B), for the length of the test. No second Pi? On the Run screen, 'Try Mirrored Bits (internal self-test)' runs two emulators inside this Pi.",
          steps=[
              goto("tests", "On the Pi that starts it"),
-             click("setup-run--der-trip-mirrored-bits-mode", "▶ Run", "The built-in test 'DER trip — Mirrored Bits mode' (serial, 38400 baud, at the rate of an SEL-300 class relay: 240 messages a second at 60 Hz, about 25 % of the line). To act like a specific relay use the relay presets in the 'Serial / Mirrored Bits' group instead: 'SEL-351 / 751 / 651R class (300 series) — 240 msg/s @60 Hz', 'SEL-400 series — normal (1 ms)' (fills the line: stress case) or 'SEL-400 series — paced TXMODE=P (3 ms)'; they use the Real Mirrored Bits load with SEL's documented channel behaviour. For UDP or TCP click '＋ New test' instead and choose 'Mirrored Bits · UDP' or 'Mirrored Bits · TCP' in row 2 (selectors nt-proto-udp-mb, nt-proto-tcp-mb); for another speed use the 'Speed' chips in row 1."),
+             click("setup-run--sel-351-751-651r-class-300-series-240-msg-s-60-hz", "▶ Run", "In the 'Serial / Mirrored Bits' group: the built-in test 'SEL-351 / 751 / 651R class (300 series) — 240 msg/s @60 Hz' (serial, 38400 baud, Timed format at the line load of an SEL-300 class relay, about 25 %; row 4 offers 'Real Mirrored Bits load' for the relay's own 240 messages a second). The other relay tests there are 'SEL-400 series — normal (1 ms)' (fills the line: stress case) and 'SEL-400 series — paced TXMODE=P (3 ms)' (Real Mirrored Bits load). For UDP or TCP click '＋ New test' instead and choose 'Mirrored Bits · UDP' or 'Mirrored Bits · TCP' in row 2 (selectors nt-proto-udp-mb, nt-proto-tcp-mb); for another speed use the 'Speed' chips in row 1."),
              click("nt-far-<name of the other Pi>", "<name of the other Pi>", "Row 3, under 'To': the other end (radio buttons). Leave it if it is already ticked. Serial: its serial port is found automatically (or pick it under 'Port on <name>', selector nt-far-port)."),
          ] + TRIP_COMMON_END + [
              see("The Run screen shows the live Mirrored Bits view: two end cards (each Pi's name and PROTO A / B) with 8 'Sends' squares you can tap to flip a bit on that Pi and 8 'Receives' squares, ROK / RBAD / CBAD / LBOK lamps, two lanes of message chips (rejected ones red with the reason, tap one to read it), a 'Break link' button and quick problems (+50 ms, ±10 ms jitter, 10 % drop, bit errors). Tabs below: Numbers, Charts (echo round trip, jitter, gap histogram), Event log (CSV download), Settings (counts, defaults, thresholds, impairment) and How it works. Bit 8 is the echo bit (reserved). Results add the 'Mirrored Bits channel' card: bit transfer time, echo round trip, ROK availability, longest outage, RBAD / CBAD events, rejected messages by reason and the inter-arrival histogram; the PDF has the same."),
@@ -1014,7 +1011,7 @@ RECIPES: List[dict] = [
          when="To see whether one link carries several applications at once (SCADA polling, NMS, a camera, AMI, a transfer trip) and whether each meets its own target. A test set runs each application alone, then all together, and optionally with fill traffic, and stores ONE result and ONE report. The targets of the built-in sets are example values: edit any of them on the page.",
          steps=[
              goto("tests"),
-             click("setup-run--fan-mix-scada-nms-camera", "▶ Run", "On the card FAN mix · SCADA + NMS + camera: the test set card in the FAN group (DA group: the recloser set). The page opens with the set's applications and example targets."),
+             click("setup-run--fan-mix-scada-nms-camera", "▶ Run", "On the card FAN mix · SCADA + NMS + camera: the test set card in the FAN group (SCADA / DNP3 group: the recloser set). The page opens with the set's applications and example targets."),
              click("ts-len-600", "10 min", "Pick the length of the 'all together' step: ts-len-60 (1 min), ts-len-600 (10 min), ts-len-3600 (1 h), ts-len-86400 (24 h)."),
              see("The Path row shows the two Pis (for example pi1 ⇄ pi2). If the other Pi is missing, do recipe 'Add another Pi to the list' first. Press 'Change' (selector [data-testid=\"ts-path-change\"]) to pick From and To."),
              see("Each row of the Applications table has its own target. Change one by typing in its input (selector [data-testid=\"ts-tg-max_loss_pct-1\"] for application 1's loss limit, ts-tg-max_latency_ms-1 for latency). Tap an application's name (ts-app-1) for all its settings; ＋ Add application (ts-add) adds one from the library; the switch (ts-on-1) leaves one out."),
@@ -1086,8 +1083,8 @@ RECIPE_FOR_TRANSPORT = {
 }
 RECIPE_FOR_PRESET = {
     "Recloser / FLISR SCADA \u00b7 DNP3 poll and unsolicited": "run-testset", "FAN mix \u00b7 SCADA + NMS + camera": "run-testset", "FAN mix \u00b7 full (adds transfer trip and AMI)": "run-testset", "AMI backhaul": "run-testset",
-    "DER trip \u2014 Mirrored Bits mode": "run-mirrored-bits", "SEL-351 / 751 / 651R class (300 series) \u2014 240 msg/s @60 Hz": "run-mirrored-bits",
-    "SEL-400 series \u2014 normal (1 ms)": "run-mirrored-bits", "SEL-400 series \u2014 paced TXMODE=P (3 ms)": "run-mirrored-bits","Back-to-back baseline": "run-baseline", "Overnight soak": "run-soak"}   # exceptions to the transport rule
+    "SEL-351 / 751 / 651R class (300 series) \u2014 240 msg/s @60 Hz": "run-mirrored-bits",
+    "SEL-400 series \u2014 normal (1 ms)": "run-mirrored-bits", "SEL-400 series \u2014 paced TXMODE=P (3 ms)": "run-mirrored-bits", "Soak \u00b7 availability over 24 h": "run-soak"}   # exceptions to the transport rule
 
 KIND_ABOUT = {
     "trip": "Trip test (Setup screen: ＋ New test, or ▶ Run on a test card): one Pi sends a small message at a steady interval, the Pi at the far end (or several far Pis, one link each) answers it (round trip), and the sending Pi measures the delay of every message. Or it times one direction only (one way), or each link runs both ways at the same time. Used for protection / Mirrored-Bits-style signals. Verdict = PASS when the chosen percentile of messages is within the delay limit and loss is within the allowed percentage.",
@@ -1176,8 +1173,9 @@ RN = {
     "GET /api/runs/{rid}/export.{fmt}": "Download csv (?kind=messages|intervals|gen) or json.",
     "GET /api/sessions/{sid}/export.zip": "Download a whole session as a zip.",
     "GET /api/report.pdf": "PDF report (?run_ids=1,2 or ?session_id=, ?title=, or ?repeat_id= for every run of a schedule with the combined summary).",
+    "GET /api/soak-serial": "The ready-filled serial soak test that 'Serial cable or radio instead' opens (not a saved test).",
     "GET /api/baseline": "The 'Ethernet + serial baseline' test set: its description, whether it is running and the parts of the last set (status, result id, verdict, serial ports, change against the saved baseline).",
-    "POST /api/baseline/start": "START the baseline set with the other Pi: {pi, iface (this Pi's Ethernet port, or auto)}. Three tests run one after another.",
+    "POST /api/baseline/start": "serial_only: true runs only the serial part. START the baseline set with the other Pi: {pi, iface (this Pi's Ethernet port, or auto)}. Three tests run one after another.",
     "POST /api/baseline/stop": "Stop the baseline set (the running part and the ones after it).",
     "POST /api/baseline/save": "Make each finished result of the last set the baseline of its test.",
     "GET /api/radio/usage": "Data use of a nonstop serial stream, each way: payload and over the air (per second, day, 30 days) plus what to set on the radio (?baud=19200&interval_ms=10&serial_mode=udp&frames_per_packet=1).",
@@ -1283,7 +1281,7 @@ FAILURES = [
     ("'That port is busy'", "A serial port or Ethernet port is being used by another test on that Pi (a port cannot send and answer at once). Wait for it to finish or pick another port."),
     ("Could not run: no serial port", "The USB-serial adapter is not plugged in or has no permission. Plug it in, press '↻ Look again' in row 1 and pick it there as a chip (for the far Pi: 'Port on <name>' under row 3)."),
     ("Serial test shows 'USB adapter adds delay'", "FTDI adapters hold data up to 16 ms by default. Press 'Fix now (set to 1 ms)' in the amber check row above the Start bar of the New test page."),
-    ("FAIL: p99 over the limit, nothing lost", "The link is too slow for the requirement. Compare with a 'Back-to-back baseline' to rule out the Pis; look at 'First message after a quiet period' (idle wake-up) and at Jitter; check radio signal and carrier priority (DSCP 46)."),
+    ("FAIL: p99 over the limit, nothing lost", "The link is too slow for the requirement. Compare with the 'Ethernet + serial baseline' set (or its serial only option) to rule out the Pis; look at 'First message after a quiet period' (idle wake-up) and at Jitter; check radio signal and carrier priority (DSCP 46)."),
     ("FAIL: messages lost", "Radio signal, congestion or a bad cable. Re-run with 'Message every (ms)' unchanged and compare; try 'Simulate a bad link' only to rehearse, never to diagnose."),
     ("Only the quiet-period rows are slow", "The radio sleeps when idle. This is a link property, not a Pi problem."),
     ("'Each direction' missing", "The Pis' clocks are not synced (Setup → Time: one Pi serves the time and the others follow it). Round trip is still valid."),

@@ -50,7 +50,7 @@ No internet at the site? Use the **offline package**: [docs/INSTALL-OFFLINE.md](
 4. Watch the live chart on the **Run** page.
 5. Read the pass/fail verdict; every run is kept under **Results** (export JSON/CSV or a PDF report).
 
-For a serial link, connect the two Pis with a null-modem cable and start with **Back-to-back baseline**: it shows how much delay the Pis and adapters add themselves.
+For a serial link, connect the two Pis with a null-modem cable and start with **Ethernet + serial baseline** and tick **Serial only**: it shows how much delay the Pis and adapters add themselves.
 
 ## Update
 

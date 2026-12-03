@@ -55,14 +55,14 @@ def main():
             pg.on("pageerror", lambda e: errs.append(str(e)))
             pg.on("console", lambda m: errs.append(m.text) if m.type == "error" and "404" not in m.text else None)
             pg.goto(f"http://127.0.0.1:{A}/"); pg.wait_for_selector("[data-testid=home-links]", timeout=15000)
-            pg.locator("[data-tab=tests]:visible").first.click(); pg.wait_for_selector("[data-testid=tests-group-da]", timeout=10000); time.sleep(0.5)
+            pg.locator("[data-tab=tests]:visible").first.click(); pg.wait_for_selector("[data-testid=tests-group-fan]", timeout=10000); time.sleep(0.5)
             # ---- the list in groups
-            check(f"[{tag}] Tests lists DA, FAN, Link basics groups", all(pg.locator(f"[data-testid=tests-group-{g}]").count() for g in ("da", "fan", "link")), [pg.locator(f"[data-testid=tests-group-{g}]").count() for g in ("da", "fan", "link")])
+            check(f"[{tag}] Tests lists FAN and Link basics groups, and no empty DA group (its only test moved to the Generator)", all(pg.locator(f"[data-testid=tests-group-{g}]").count() for g in ("fan", "link")) and not pg.locator("[data-testid=tests-group-da]").count(), [pg.locator(f"[data-testid=tests-group-{g}]").count() for g in ("da", "fan", "link")])
             fan = pg.locator("[data-testid=tests-group-fan] + .grid .pcard")
             names = [n.strip() for n in pg.locator("[data-testid=tests-group-fan] + .grid .pcard h3 .pname").all_inner_texts()]
             check(f"[{tag}] FAN group has the three FAN test sets", len(names) == 3 and FAN in names, names)
-            for g, want in (("substation", ["GOOSE trip test - L2", "GOOSE trip test - L3 multicast"]), ("serial", ["DER trip test", "DER trip — Mirrored Bits mode", "DER transfer trip — Orbit radio (2 s budget)"]),
-                            ("scada", ["Recloser / FLISR SCADA · DNP3 poll and unsolicited"]), ("da", ["DER trip test (IP)"])):
+            for g, want in (("substation", ["GOOSE trip test - L2", "GOOSE trip test - L3 multicast"]), ("serial", ["DER trip test", "DER transfer trip — Orbit radio (2 s budget)", "SEL-351 / 751 / 651R class (300 series) — 240 msg/s @60 Hz", "SEL-400 series — normal (1 ms)", "SEL-400 series — paced TXMODE=P (3 ms)"]),
+                            ("scada", ["Recloser / FLISR SCADA · DNP3 poll and unsolicited"])):
                 got = [n.strip() for n in pg.locator(f"[data-testid=tests-group-{g}] + .grid .pcard h3 .pname").all_inner_texts()]
                 check(f"[{tag}] {g} group holds exactly its DER / GOOSE / recloser tests", sorted(got) == sorted(want), got)
             pg.click("[data-testid=tests-chip-substation]")
@@ -150,7 +150,7 @@ def main():
             check(f"[{tag}] Home's Loaded test is the test set, with each application and an example target", FAN in txt(pg, "[data-testid=home-loaded-name]") and "example target" in txt(pg, "[data-testid=home-loaded]"), txt(pg, "[data-testid=home-loaded-name]"))
             shot(pg, f"home-{tag}")
             # ---- length is a choice on a trip test
-            pg.locator("[data-tab=tests]:visible").first.click(); pg.wait_for_selector("[data-testid=tests-group-da]"); time.sleep(0.3)
+            pg.locator("[data-tab=tests]:visible").first.click(); pg.wait_for_selector("[data-testid=tests-group-fan]"); time.sleep(0.3)
             pg.locator(".pcard:has-text('DER trip test') [data-act=pick]").first.click(); pg.wait_for_selector("[data-testid=nt-head-traffic]", timeout=10000); pg.click("[data-testid=nt-head-traffic]"); pg.wait_for_selector("[data-testid=nt-len-choices]", timeout=10000)
             check(f"[{tag}] a trip test offers its lengths as a choice (1 min, 10 min, 1 h, 24 h)", pg.locator("[data-testid=nt-len-choices] button").count() == 4)
             pg.click("[data-testid=nt-len-3600]"); time.sleep(0.5)

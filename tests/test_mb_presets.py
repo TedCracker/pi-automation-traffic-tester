@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from mbfix import Chan, run_pair
+from _oldpresets import add_old_der_row
 from traffic_tester import profiles as P
 from traffic_tester.mbemu import Settings
 from traffic_tester.mbemu.relays import RELAY_MODELS, STRESS_LABEL, rate_sentence
@@ -15,7 +16,7 @@ from traffic_tester.store import Store
 SEL300 = "SEL-351 / 751 / 651R class (300 series) — 240 msg/s @60 Hz"
 SEL400N = "SEL-400 series — normal (1 ms)"
 SEL400P = "SEL-400 series — paced TXMODE=P (3 ms)"
-DER_MB = "DER trip — Mirrored Bits mode"
+DER_MB = "DER trip — Mirrored Bits mode"          # merged into SEL300
 ORBIT = "DER transfer trip — Orbit radio (2 s budget)"
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -38,8 +39,8 @@ def test_relay_preset_rate_line_share_and_sel_defaults(name):
     key, rate, util, rbad, cbad = EXPECT[name]
     p = P.validate_profile(presets()[name])
     assert p["transport"] == "serial" and p["mode"] == "mirrored" and p["serial"]["baud"] == 38400
-    assert p["mirrored"]["codec"] == "sim"                                   # Real Mirrored Bits load: what a relay sends
-    s = settings_of(p)
+    assert p["mirrored"]["codec"] == ("trip" if name == SEL300 else "sim")    # the SEL-300 test replaced the Timed DER test
+    s = settings_of(p, codec="sim")                                          # Real Mirrored Bits load: what a relay sends
     assert s.sel and s.relay_model == key and s.relay_desc() == RELAY_MODELS[key]["label"]
     d = s.to_dict()
     assert d["msg_rate"] == pytest.approx(rate, rel=0.001) and d["line_util_pct"] == pytest.approx(util, abs=0.1)
@@ -60,13 +61,13 @@ def test_relay_preset_info_panel_cites_the_manual_and_says_not_wire_compatible(n
 @pytest.mark.parametrize("name", list(EXPECT))
 def test_timed_format_runs_at_the_same_line_load(name):
     p = presets()[name]
-    sim, timed = settings_of(p), settings_of(p, codec="trip")
+    sim, timed = settings_of(p, codec="sim"), settings_of(p, codec="trip")
     assert timed.timed_match == "line"
     assert timed.line_util_pct() == pytest.approx(sim.line_util_pct(), abs=0.2)    # same share of the line, longer frame sent less often
 
 
 def test_sel300_at_50_hz_is_200_messages_a_second():
-    s = settings_of(presets()[SEL300], line_hz=50)
+    s = settings_of(presets()[SEL300], line_hz=50, codec="sim")
     assert s.to_dict()["msg_rate"] == 200.0 and s.line_util_pct() == pytest.approx(20.8, abs=0.1)
     assert s.relay_desc() == RELAY_MODELS["sel300"]["label"]
 
@@ -86,14 +87,16 @@ def test_changing_the_rate_says_custom():
 
 
 # ------------------------------------------------------------------ DER presets: 300-series rate instead of back to back
-def test_der_mirrored_bits_preset_defaults_to_the_sel300_rate():
-    p = P.validate_profile(presets()[DER_MB])
-    assert p["mirrored"]["codec"] == "trip"                                  # Timed stays the default format
+def test_the_merged_preset_is_timed_at_the_sel300_rate_and_the_der_named_one_is_gone():
+    assert DER_MB not in presets()
+    p = P.validate_profile(presets()[SEL300])
+    assert p["mirrored"]["codec"] == "trip" and p["mirrored"]["limit_basis"] == "one_way_est"
     t, sim = settings_of(p), settings_of(p, codec="sim")
     assert t.rate_mode == "per_cycle" and t.per_cycle == 4 and t.line_hz == 60 and t.relay_model == "sel300"
-    assert sim.to_dict()["msg_rate"] == 240.0 and sim.line_util_pct() == 25.0
+    assert sim.to_dict()["msg_rate"] == 240.0 and sim.line_util_pct() == 25.0 and sim.sel and sim.rbad_pu_s == 60.0
     assert t.line_util_pct() == 25.0 and t.to_dict()["msg_rate"] == pytest.approx(50.5, abs=0.1)
-    assert "240 messages a second" in p["description"] and "not back to back" in p["info"]["what"]
+    assert p["threshold_ms"] == 60 and p["rule"]["percentile"] == 99 and p["mirrored"]["max_down_pct"] == 0.1
+    assert "Timed" in p["description"] and "Real Mirrored Bits load" in p["description"]
 
 
 def test_orbit_preset_defaults_to_the_sel300_line_load():
@@ -109,7 +112,7 @@ def test_back_to_back_stays_selectable_and_is_labelled_stress():
     js = (ROOT / "traffic_tester/static/mbsettings.js").read_text()
     assert "Normal: back to back (stress: 100 % line, matches SEL-400 normal only)" in js
     assert STRESS_LABEL == "stress: 100 % line, matches SEL-400 normal only"
-    s = settings_of(presets()[DER_MB], rate_mode="max")
+    s = settings_of(presets()[SEL300], codec="sim", rate_mode="max")
     assert s.line_util_pct() == 100.0
 
 
@@ -117,9 +120,9 @@ def test_back_to_back_stays_selectable_and_is_labelled_stress():
 def test_edited_der_presets_are_pinned_to_back_to_back_once(tmp_path):
     st = Store(str(tmp_path))
     rows = {r["preset_key"]: r for r in st.list_profiles() if r.get("builtin")}
-    der, orb, s300 = rows["der-trip-mirrored-bits-mode"], rows["der-transfer-trip-orbit-radio-2-s-budget"], rows[P.preset_key(SEL300)]
-    for r in (der, s300):                                                    # an edit that does not touch the rate
-        st.update_profile(r["id"], {**st.get_profile(r["id"]), "duration_s": 60})
+    orb, s300 = rows["der-transfer-trip-orbit-radio-2-s-budget"], rows[P.preset_key(SEL300)]
+    der_id = add_old_der_row(st, {"duration_s": 60})                         # a 1.13 edit that does not touch the rate
+    st.update_profile(s300["id"], {**st.get_profile(s300["id"]), "duration_s": 60})
     own = st.create_profile({"name": "my MB test", "transport": "serial", "mode": "mirrored", "mirrored": {"codec": "sim"}})
     st.db.execute("DELETE FROM settings WHERE key='mb_rate_pinned'")         # as on a Pi updated from 1.13
     st2 = Store(str(tmp_path))
@@ -127,20 +130,19 @@ def test_edited_der_presets_are_pinned_to_back_to_back_once(tmp_path):
     def eff(store, pid):
         m = store.get_profile(pid)["mirrored"]
         return Settings.from_dict({**(m.get("settings") or {}), "codec": m["codec"]})
-    assert eff(st2, der["id"]).rate_mode == "max" and eff(st2, der["id"]).relay_model == ""   # edited DER test keeps back to back
-    assert st2.get_profile(der["id"])["duration_s"] == 60                                     # ... and the user's edit
+    assert eff(st2, der_id).rate_mode == "max" and eff(st2, der_id).relay_model == ""          # edited DER test keeps back to back
+    assert st2.get_profile(der_id)["duration_s"] == 60                                        # ... and the user's edit
     assert eff(st2, orb["id"]).rate_mode == "per_cycle"                                       # not edited: gets the new default
-    assert eff(st2, s300["id"]).rate_mode == "per_cycle"                                      # new preset: never pinned
+    assert eff(st2, s300["id"]).rate_mode == "per_cycle"                                      # never pinned
     assert eff(st2, own["id"]).rate_mode == "max"                                             # own tests: channel default unchanged
     st2.update_profile(orb["id"], {**st2.get_profile(orb["id"]), "duration_s": 120})          # edited AFTER the pin: keeps the new rate
     st3 = Store(str(tmp_path))
     assert eff(st3, orb["id"]).rate_mode == "per_cycle" and st3.get_profile(orb["id"])["duration_s"] == 120
-    ov = json.loads(st3.db.execute("SELECT override_json FROM profiles WHERE id=?", (der["id"],)).fetchone()["override_json"])
-    assert ov["mirrored"]["settings"]["rate_mode"] == "max"
+    assert eff(st3, der_id).rate_mode == "max"
 
 
 # ------------------------------------------------------------------ emulator pair on the simulated clock: the rate and line share actually sent
-@pytest.mark.parametrize("name,codec", [(SEL300, "sim"), (SEL300, "trip"), (SEL400P, "sim"), (SEL400N, "sim"), (DER_MB, "trip")])
+@pytest.mark.parametrize("name,codec", [(SEL300, "sim"), (SEL300, "trip"), (SEL400P, "sim"), (SEL400N, "sim")])
 def test_emulator_sends_the_preset_rate_and_reports_it(name, codec):
     p = presets()[name]
     st = {k: v for k, v in p["mirrored"]["settings"].items() if k != "role_names"}

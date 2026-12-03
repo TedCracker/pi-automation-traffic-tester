@@ -130,7 +130,7 @@ try:
         check("[pi1] Results: rarely used session tools (Rename, Clear) are under 'More'", a.is_visible("#sRen") and a.is_visible("#sClr"))
         a.click("h2 >> nth=0", force=True) if a.locator("h2").count() else None
         # the address typed once is remembered for the next test
-        a.click("[data-tab=tests]"); a.wait_for_selector(".pcard"); a.click(".pcard:has-text('DER trip test (IP)') >> nth=0 >> [data-act=pick]")
+        a.click("[data-tab=tests]"); a.wait_for_selector(".pcard"); a.click(".pcard:has-text('Quick link check') >> nth=0 >> [data-act=pick]")
         a.wait_for_selector("[data-testid=nt-page]")
         if not a.locator("[data-testid=nt-far-host]").count(): a.click("[data-testid=nt-head-ends]")
         a.wait_for_selector("[data-testid=nt-far-host]", timeout=5000)
@@ -147,7 +147,7 @@ try:
         n2 = len(http(A, "GET", "/api/profiles"))
         check("[pi1] Generator: after deleting a profile, Duplicate still makes exactly one copy", n2 == n0 + 1, f"profiles {n0} -> {n2}")
         # generator / sniffer editors: the common fields in view, the rarely used ones folded (and opened by themselves when in use)
-        a.click(".pcard:has-text('Mirrored-Bits-like small frames') >> nth=0"); time.sleep(0.4)
+        a.click(".pcard:has-text('SEL-300-rate trip stream over IP') >> nth=0"); time.sleep(0.4)
         vis = [k for k in ("peer_api", "peer_host", "local_host", "interface", "peer_interface", "peer_password") if a.is_visible(f"input[data-conn={k}]")]
         check("[pi1] Generator: each stream shows its own From and To pickers; the typed-Pi addresses, ports and password are folded under 'Advanced'", vis == [] and a.is_visible("#gConnAdv > summary") and a.is_visible("[data-testid=gen-stream-1-from]") and a.is_visible("[data-testid=gen-stream-1-to]"), vis)
         a.click("#gConnAdv > summary")

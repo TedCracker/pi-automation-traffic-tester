@@ -4,7 +4,7 @@ import { $, api, esc, toast, bindOnce, confirmBox } from './ui.js';
 import { S, serialWords } from './state.js';
 import { EP, loadPeers } from './endpoints.js';
 
-const B = { open: undefined, root: null, nav: null, d: null, ports: [], timer: 0, pick: { pi: '', iface: 'auto' }, sig: '' };   // open: undefined = follow the server (show while it runs)
+const B = { open: undefined, root: null, nav: null, d: null, ports: [], timer: 0, pick: { pi: '', iface: 'auto', serial_only: false }, sig: '' };   // open: undefined = follow the server (show while it runs)
 
 export const baselineCardHtml = () => `<div class="card blcard" data-testid="baseline-card"><h3>Ethernet + serial baseline</h3>
   <p class="muted">Two Pis joined directly: serial back-to-back, small UDP messages and a throughput test in one go, about 3 minutes. Run it before the Pis go on the network under test.</p>
@@ -54,6 +54,7 @@ function draw() {
   const form = d.running ? '' : `<div class="card"><div class="grid g2">
       <label class="f"><span>The other Pi</span><select data-bl-k="pi" data-testid="baseline-pi">${peers || '<option value="">No other Pi found</option>'}</select></label>
       <label class="f"><span>Ethernet port on this Pi</span><select data-bl-k="iface" data-testid="baseline-iface">${ports}</select></label></div>
+    <label class="row"><input type="checkbox" data-bl-k="serial_only" data-testid="baseline-serial-only" ${B.pick.serial_only ? 'checked' : ''}><span>Serial only (no Ethernet cable): just the serial back-to-back test</span></label>
     <p class="muted">Serial port on each Pi: automatic, the USB-serial adapter plugged in.</p>
     <div class="row"><button type="button" class="btn primary big" data-bl="start" data-testid="baseline-start" ${B.pick.pi ? '' : 'disabled'}>▶ ${set ? 'Run again' : 'Start'}</button></div></div>`;
   const result = !set ? '' : `<div class="card" data-testid="baseline-set" data-state="${d.running ? 'run' : 'done'}"><h2>${d.running ? 'Running' : 'Last run'} · with ${esc(set.pi)}</h2>
@@ -80,4 +81,4 @@ async function onClick(ev) {
   } catch (e) { toast(e.message, true, 9000); }
   a.disabled = false; B.sig = ''; refresh();
 }
-function onChange(ev) { const el = ev.target.closest('[data-bl-k]'); if (el) B.pick[el.dataset.blK] = el.value; }
+function onChange(ev) { const el = ev.target.closest('[data-bl-k]'); if (el) B.pick[el.dataset.blK] = el.type === 'checkbox' ? el.checked : el.value; }

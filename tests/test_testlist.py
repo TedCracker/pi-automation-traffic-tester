@@ -195,25 +195,25 @@ def test_export_import_carries_overrides_hidden_and_order_and_old_files_still_im
     s = Store(d)
     p = by_name(s, "DER trip test")
     s.update_profile(p["id"], edit_body(p, name="Feeder 12", interval_ms=25))
-    s.set_hidden(by_name(s, "Overnight soak")["id"], True)
+    s.set_hidden(by_name(s, "TCP session test")["id"], True)
     s.create_profile({"name": "Mine", "transport": "udp"})
     t = trip(s)
     s.set_order([x["id"] for x in reversed(t)])
     doc = json.loads(json.dumps(s.export_profiles()))
-    assert doc["test_state"]["hidden"] == ["overnight-soak"] and doc["test_state"]["order"][0] == "Mine"
+    assert doc["test_state"]["hidden"] == ["tcp-session-test"] and doc["test_state"]["order"][0] == "Mine"
     s2 = Store(tempfile.mkdtemp())
     out = s2.import_profiles(doc)
     assert [o["name"] for o in out] == ["Mine"]                                   # built-in tests are NOT imported as copies
     f = by_name(s2, "Feeder 12")
     assert f["builtin"] and f["edited"] and f["interval_ms"] == 25 and f["preset_key"] == "der-trip-test"
-    assert by_name(s2, "Overnight soak")["hidden"]
+    assert by_name(s2, "TCP session test")["hidden"]
     assert [x["name"] for x in trip(s2)] == [x["name"] for x in trip(s)]
     # a 1.0/1.1-style export (no preset_key, no test_state) still imports: built-ins are skipped, own tests are added
     old = {"format": P.FORMAT, "schema_version": 1, "app_version": "1.1.1",
            "profiles": [{**P.builtin_presets()[0]}, {**P.validate_profile({"name": "Old own", "transport": "udp"}), "builtin": False}]}
     s3 = Store(tempfile.mkdtemp())
     assert [o["name"] for o in s3.import_profiles(old)] == ["Old own"]
-    assert len([x for x in s3.list_profiles() if x["name"].startswith("DER trip test")]) == 2    # DER trip test + (IP) only, no "(imported)" copy
+    assert len([x for x in s3.list_profiles() if x["name"].startswith("DER trip test")]) == 1    # the built-in only, no "(imported)" copy
 
 
 def test_info_panels_roundtrip_through_validation():
@@ -267,7 +267,7 @@ def test_every_builtin_trip_test_has_all_five_plain_english_sections():
             t = (p["info"] or {}).get(key, "")
             assert len(t) >= 60, f"{p['name']}: section '{title}' is missing or too short"
     # the Mirrored Bits test must say plainly that it is not compatible with SEL relays
-    mb = next(p for p in trips if p["mode"] == "mirrored")
+    mb = next(p for p in trips if p["name"] == P.SEL300_PRESET)       # the everyday Mirrored Bits test
     assert "not wire-compatible with sel" in mb["info"]["what"].lower() and "not compatible with sel" in mb["description"].lower()
     # one source: the AI guide gets the same text
     from traffic_tester.aiguide import build as B

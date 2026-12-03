@@ -2,7 +2,6 @@
 
 ## Known bugs
 - UDP reflector: when two Pis send to one Pi at once, a reply can go to the wrong sender (`transports.UdpTransport.read` keeps one peer per batch).
-- After a restart a Pi can keep trying another Pi's old address; starting the test from the other end works around it.
 
 - `tests/test_clean_venv_ws.py` has failed once with HTTP 422 and passed on reruns; cause unknown.
 

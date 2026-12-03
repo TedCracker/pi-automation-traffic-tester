@@ -176,7 +176,8 @@ function protoRow() {
 function piState(pe) {
   if (!pe.reachable) return ['bad', 'not answering'];
   const bits = ['answers'];
-  if (pe.clock) bits.push(pe.clock.synced ? 'clock synced' : 'clock not synced');
+  const cbad = (pe.clock_check || {}).level === 'bad';
+  if (pe.clock) bits.push(cbad ? 'clocks differ' : pe.clock.synced ? 'clock synced' : 'clock not synced');
   if (pe.auth === 'needs_password') bits.push('password needed');
   if (pe.busy) bits.push('busy with a test');
   return [pe.auth === 'needs_password' || pe.busy ? 'warn' : 'ok', bits.join(' · ') + (pe.host ? ' · ' + pe.host : '')];

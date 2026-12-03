@@ -84,9 +84,10 @@ def test_mirrored_bits_serial_default_is_38400():
     """Alex 2026-11-15: 38400 is the default for Mirrored Bits over serial (real Pis, docs/e2e-real-pis-serial.md); plain serial tests are 38400 too since 2026-12-02,
     and Mirrored Bits over UDP / TCP keeps its own rate."""
     from traffic_tester.mbemu.status import Settings
+    from traffic_tester.fitness import serial_soak
     ps = {p["name"]: p for p in P.builtin_presets()}
-    mb = ps["DER trip — Mirrored Bits mode"]
+    mb = ps["SEL-351 / 751 / 651R class (300 series) — 240 msg/s @60 Hz"]
     assert mb["mode"] == "mirrored" and mb["serial"]["baud"] == 38400
-    assert ps["DER trip test"]["serial"]["baud"] == 38400 and ps["Overnight soak"]["serial"]["baud"] == 38400
+    assert ps["DER trip test"]["serial"]["baud"] == 38400 and serial_soak()["serial"]["baud"] == 38400
     assert P.Profile(name="x").serial.baud == 38400 and P.Mirrored().rate_baud == 19200
     assert Settings().baud == 38400

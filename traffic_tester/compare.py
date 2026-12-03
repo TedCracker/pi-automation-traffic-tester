@@ -406,8 +406,9 @@ def compare(store, run_ids: List[int]) -> dict:
 
 
 # ---------------------------------------------------------------- baseline (one per saved test)
-def baseline_key(r: dict) -> str:
-    return f"{kind_of(r)}|{(r.get('profile') or {}).get('name') or ''}"
+def baseline_key(r: dict, aliases: Optional[dict] = None) -> str:
+    name = (r.get('profile') or {}).get('name') or ''
+    return f"{kind_of(r)}|{(aliases or {}).get(name, name)}"        # results of a merged / renamed built-in count for the test that replaced it
 
 
 def baselines(store) -> Dict[str, int]:
@@ -428,7 +429,7 @@ def set_baseline(store, rid: int) -> dict:
     if r.get("status") == "running" or not has_numbers(r):
         raise ValueError("Only a finished result with numbers can be the baseline.")
     b = baselines(store)
-    b[baseline_key(r)] = rid
+    b[baseline_key(r, store.name_aliases())] = rid
     store.set_setting("baselines", b)
     return {"ok": True, "run_id": rid, "test": (r.get("profile") or {}).get("name") or ""}
 
@@ -438,7 +439,7 @@ def clear_baseline(store, rid: int) -> dict:
     if not r:
         raise KeyError(rid)
     b = baselines(store)
-    had = b.pop(baseline_key(r), None)
+    had = b.pop(baseline_key(r, store.name_aliases()), None)
     store.set_setting("baselines", b)
     return {"ok": True, "cleared": had is not None}
 
@@ -446,7 +447,7 @@ def clear_baseline(store, rid: int) -> dict:
 def baseline_for(store, r: dict, cache: Optional[dict] = None) -> Optional[dict]:
     """The baseline result this run is measured against: the same link / direction of the baseline test when that one had several."""
     b = cache["b"] if cache is not None else baselines(store)
-    key = baseline_key(r)
+    key = baseline_key(r, store.name_aliases())
     bid = b.get(key)
     if bid is None:
         return None

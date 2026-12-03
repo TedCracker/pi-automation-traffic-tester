@@ -2,6 +2,19 @@
 
 One entry per version, newest first. The About page, "Check online" and the release notes are all built from this file.
 
+## 1.14.1 — 2026-12-03
+- **A Pi finds the other Pi again after a restart.** Each Pi now tells the others all of its addresses (a port can carry both the cable address and the radio network's). When the saved address no longer answers, the one that does is used and remembered; old ones are dropped.
+- **Pi clocks no longer stay hours apart.** A Pi that follows another one's clock now steps to it whenever it is more than 1 second off (before, only in the first moments after starting; later it crept for days). The two Pis need no internet for this. The Pi 5 has no clock battery as delivered, so with no internet the pair agrees with each other but the date can be wrong.
+- **Clock warnings.** A strip at the top of every screen says when the clocks differ and one-way readings would be wrong. On a slow path (such as cellular radios) it says how far off one-way timing can be: use round trip when that matters. Both Pis need this version.
+- **The live round-trip tile shows jitter and the limit** on Mirrored Bits runs (it often showed dashes).
+- **Three more presets merged (41 → 38 built-ins).** "Overnight soak" is now part of **"Soak · availability over 24 h"**: its page has **Serial cable or radio instead**, a serial soak (100 ms, quiet checks up to 10 min, 24 h or 12 h). The serial form times every message but does not work out unavailable seconds.
+- "DER trip test (IP)" is merged into **"SEL-300-rate trip stream over IP (240/s)"** (Generator), which now runs 10 minutes with the 60 ms limit. That is a one-way limit (needs synced clocks) and it has no quiet-period checks; **Quick link check** is the round-trip test on the Tests screen.
+- "Back-to-back baseline" is removed: use **Ethernet + serial baseline**, which has a new **Serial only** tick for when there is no Ethernet cable. A baseline saved on the old test now counts for the set's serial part.
+- Edited copies of the three stay as your own tests, exactly as saved. Old results still open.
+- **One DER Mirrored Bits test instead of two.** "DER trip — Mirrored Bits mode" is merged into **"SEL-351 / 751 / 651R class (300 series) — 240 msg/s @60 Hz"**, which now starts in the **Timed** format (same line load). "Real Mirrored Bits load" is one tap on the test page. SEL channel settings and the pass rule are unchanged.
+- If you had edited the old DER test, it stays as your own test, with the same name and settings. Old results still open; a baseline set on the untouched old test now counts for the SEL test. An edited copy of the SEL test keeps Real Mirrored Bits load.
+- **"Mirrored-Bits-like small frames" is now "SEL-300-rate trip stream over IP (240/s)"** (Generator): 240 packets a second instead of 200, 66-byte frames instead of 80 (without FCS: the smallest the generator sends). Real relays send 4-byte messages on serial or fibre; for that use the SEL tests. Your own duplicates keep their settings.
+
 ## 1.14.0 — 2026-12-02
 - **New look, in light and dark.** A switch at the top of every screen, and a Light / Dark knob at the top of Home. Dark is the default; a new browser set to light starts light. The choice is remembered in that browser. Printing and PDF reports stay light.
 - **Home has a test library**: one tap opens the common utility tests.

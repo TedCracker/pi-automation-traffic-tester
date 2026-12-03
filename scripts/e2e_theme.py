@@ -259,7 +259,7 @@ def mb_events(br):
         t = f"[{theme} {tag}]"
         ctx = br.new_context(viewport={"width": w, "height": h}, color_scheme=theme, has_touch=tag == "phone", is_mobile=tag == "phone"); pg = ctx.new_page(); errs = []; watch(pg, errs)
         pg.goto(BASE + "/#tests"); pg.wait_for_selector(".pcard")
-        pg.locator(".pcard", has=pg.locator("h3 .pname", has_text="DER trip — Mirrored Bits mode")).first.locator(".acts [data-act=edit]").click(); pg.wait_for_selector("[data-testid=nt-page]")
+        pg.locator(".pcard", has=pg.locator("h3 .pname", has_text="SEL-351 / 751 / 651R class (300 series) — 240 msg/s @60 Hz")).first.locator(".acts [data-act=edit]").click(); pg.wait_for_selector("[data-testid=nt-page]")
         pg.click("[data-testid=nt-head-port]"); pg.click("[data-testid=nt-port-auto]"); time.sleep(0.4)
         if not pg.locator("[data-testid=nt-row-proto].open").count(): pg.click("[data-testid=nt-head-proto]")
         pg.click("[data-testid=nt-proto-udp-mb]"); time.sleep(0.4)

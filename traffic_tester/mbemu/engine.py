@@ -848,8 +848,6 @@ class Emulator:
             st = self.rtt_hist.stats()
         else:
             st = stats_ms(self.rtt_ms if full else self.rtt_ms[-5000:])
-        if not full:
-            self._rtt_cache = (now, dict(st))
         st["n"] = self.rtt_n
         st["jitter_ms"] = round(self._jit_sum / self._jit_n, 3) if self._jit_n else None
         st["one_way_est_ms"] = None if st["p50"] is None else round(st["p50"] / 2, 3)       # RTT / 2: an estimate, labelled so (true one-way needs GPS time, see _one_way_hook)
@@ -857,6 +855,8 @@ class Emulator:
         st["alarm_events"] = self.rtt_alarm_events
         st["rtt_max_ms"] = self.s.rtt_max_ms
         st["last"] = None if self.rtt_last is None else round(self.rtt_last, 3)
+        if not full:
+            self._rtt_cache = (now, dict(st))            # the COMPLETE answer: a cached one without jitter / limit showed "jitter – · limit –" on the live card
         return st
 
     def counters(self) -> dict:

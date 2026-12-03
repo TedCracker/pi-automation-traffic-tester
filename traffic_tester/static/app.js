@@ -17,6 +17,7 @@ import { initLamps, drawLamps } from './lamps.js';
 import { initAiGuide, setScreen, refreshLive } from './aiguide.js';
 import { renderFirstBoot } from './firstboot.js';
 import { initGoose } from './goose.js';
+import { startClockWarn } from './clockwarn.js';
 
 let tab = null;
 const main = $('#main');
@@ -113,6 +114,7 @@ async function start() {
   await initSetup();
   initAiGuide(); initTransport(show);
   initLamps(); initGoose();
+  if (!window.__ttClockWarn) { window.__ttClockWarn = true; startClockWarn(); }
   $('#appVer').addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); show('config/help'); });   // the version label opens Help (About)
   connectWS();
   const h = location.hash.slice(1);

@@ -4,12 +4,10 @@ What is being worked on and what may come next. No dates and no promises: order 
 Released changes are in [CHANGELOG.md](../CHANGELOG.md); known bugs and unverified hardware in [developer/TODO.md](developer/TODO.md).
 
 ## Now (in progress)
-- **Fewer, clearer built-in tests**, for the next release — near-duplicate presets make the right test harder to pick.
 - **Serial-line tuning for trip traffic over cellular radios** — a trip result is only as good as the serial path under it.
 
 ## Next
 - **Fix: UDP reflector with two senders at once** — a reply can go to the wrong Pi, which spoils both results.
-- **Fix: a restarted Pi may keep trying another Pi's old address** — a test should start from either end.
 - **Mirrored Bits trip-over-background test** — real trip pulses on a continuous stream: how many arrived, how late, any false trips.
 - **Real-time Mirrored Bits soak coverage** — automated tests now check timing on a simulated clock; real-time speed needs its own check.
 - **Verify the automatic serial port and the baseline set on real hardware** — so far only tried with simulated links.
@@ -36,6 +34,7 @@ Released changes are in [CHANGELOG.md](../CHANGELOG.md); known bugs and unverifi
 - **Higher small-packet rates, IPv6 and VLAN stacks in the generator** — today the Pi's CPU is the limit.
 
 ## Recently shipped
+- **1.14.1** — fewer, clearer built-in tests; a restarted Pi finds the other again; Pi clocks stay in step, with warnings.
 - **1.14.0** — new look in light and dark, test library, SEL relay-model presets, closer SEL channel behaviour.
 - **1.13.0** — "Fitness for purpose" tests, availability and outage figures, failover test, automatic serial port.
 - **1.12.3** — Mirrored Bits tests default to the Timed format: every message's round trip is measured.

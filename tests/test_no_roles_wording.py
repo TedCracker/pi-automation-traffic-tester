@@ -33,7 +33,7 @@ def test_trip_info_and_presets_use_the_new_words():
     assert not bad, bad
     bad = [t[:100] for t in _texts(P.builtin_presets()) if OLD.search(t.replace("Pi Automation Traffic Tester", ""))]
     assert not bad, bad
-    info = P.TRIP_INFO["DER trip test (IP)"]
+    info = P.TRIP_INFO["Quick link check"]
     assert "From → To" in info["need"] and "port 20500" in info["need"] and "needs nothing set up" in info["need"]
     assert "the sending Pi" in info["how"]
 

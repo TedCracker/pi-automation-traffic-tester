@@ -1,6 +1,6 @@
 """The "Ethernet + serial baseline" test set: one click for two Pis joined directly (an Ethernet cable and a null-modem serial cable), run BEFORE
 they are added to the network under test. Three ordinary tests one after another: serial back-to-back, a UDP trip-like stream, a throughput step
-test. "Save as baseline" makes each of the three results the baseline of its test (compare.py), so a later run of the same set through the network
+test (or the serial one alone, "serial only", when there is no Ethernet cable). "Save as baseline" makes each of the three results the baseline of its test (compare.py), so a later run of the same set through the network
 shows the change against the direct cables under every result.
 
 Each part is a normal test through the run manager (its own row in Results). Pure sequencing here: no sockets, no ports."""
@@ -23,9 +23,10 @@ INFO = {
             "Run it BEFORE adding the Pis to the network under test, so a later result can be read as what the network added.",
     "how": "Three tests run one after another, about 3 minutes in all: (1) serial back-to-back, a message every 20 ms for 1 minute at 38400 baud; (2) a trip-like UDP stream, "
            "a small message every 10 ms for 1 minute; (3) throughput in steps: a short flood finds the top rate, then the same traffic in rising steps. Each is a normal result in "
-           "Results. Then press Save as baseline. Later, run the same set with the Pis on the two sides of the network: each result shows its change against the baseline.",
+           "Results. No Ethernet cable? Tick Serial only to run part 1 alone. Then press Save as baseline. Later, run the same set with the Pis on the two sides of the network: each result shows its change against the baseline.",
     "need": "Two Pis joined directly: an Ethernet cable between their Ethernet ports, with addresses in the same network (Setup, Network), and a null-modem serial cable "
-            "between their USB-serial adapters (each Pi finds its own adapter). The other Pi must be in this Pi's list of Pis.",
+            "between their USB-serial adapters (each Pi finds its own adapter). The other Pi must be in this Pi's list of Pis. Serial only needs no Ethernet cable "
+            "(the Pis must still reach each other, for example over Wi-Fi, to set up the far end).",
     "pass_means": "The limits are for the direct cables: serial round trip within 10 ms and UDP round trip within 10 ms for 99 out of 100 messages with none lost; throughput "
                   "steps clean with no more than 0.1 % loss. A failure here points at a Pi, an adapter or a cable. Over the network under test, expect these limits to fail on "
                   "delay: read the change against the baseline instead.",
@@ -108,20 +109,21 @@ class BaselineRunner:
         return out
 
     # ------------------------------------------------------------ run
-    def start(self, pi: str, iface: str = "auto", controller: str = "") -> dict:
+    def start(self, pi: str, iface: str = "auto", controller: str = "", serial_only: bool = False) -> dict:
         with self.lock:
             if self.running() or self.runs.busy():
                 raise Busy("A test is already running.")
             peer = self.runs.services.context().resolve((pi or "").strip())
             if not peer or peer.get("id") == self.runs.services.me().get("id"):
                 raise PlanError("Choose the other Pi: the one joined to this Pi by the Ethernet and serial cables.")
-            port, addr = direct_address(peer, system.test_ports(), iface)
-            if iface not in ("", "auto") and not addr:
+            port, addr = ("", "") if serial_only else direct_address(peer, system.test_ports(), iface)
+            if not serial_only and iface not in ("", "auto") and not addr:
                 raise PlanError(f"{iface} has no address in the same network as {peer['name']}. Give both Ethernet ports addresses in one network (Setup, Network).")
-            note = "" if addr else (f"No wired port of this Pi is in the same network as {peer['name']}: the two network tests take whatever route there is (it may be Wi-Fi). "
+            note = "" if addr or serial_only else (f"No wired port of this Pi is in the same network as {peer['name']}: the two network tests take whatever route there is (it may be Wi-Fi). "
                                     "That is not a direct-cable baseline.")
             profiles = []
-            for i, base in enumerate(self.profiles or part_profiles()):
+            parts = self.profiles or part_profiles()
+            for base in ([p for p in parts if p.get("transport") == "serial"] if serial_only else parts):
                 p = dict(base)
                 if p["kind"] == "trip" and p["transport"] == "serial":
                     p["dest"], p["source"] = {"pi": peer["id"], "name": peer["name"]}, {}
@@ -130,7 +132,7 @@ class BaselineRunner:
                     p["source"] = {"pi": "self", "iface": port} if port else {}
                 profiles.append(validate_profile(p))
             self.stop_evt.clear()
-            self.st = {"pi": peer["name"], "iface": port, "address": addr, "note": note, "started_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+            self.st = {"pi": peer["name"], "serial_only": serial_only, "iface": port, "address": addr, "note": note, "started_at": time.strftime("%Y-%m-%d %H:%M:%S"),
                        "parts": [{"n": i + 1, "label": LABELS[i], "name": p["name"], "status": "waiting", "run_id": None, "pass": None, "error": ""}
                                  for i, p in enumerate(profiles)]}
             try:
