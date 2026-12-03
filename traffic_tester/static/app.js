@@ -16,13 +16,13 @@ import { updateBadge } from './update.js';
 import { initLamps, drawLamps } from './lamps.js';
 import { initAiGuide, setScreen, refreshLive } from './aiguide.js';
 import { renderFirstBoot } from './firstboot.js';
+import { initGoose } from './goose.js';
 
 let tab = null;
 const main = $('#main');
 
-function theme(t) { document.documentElement.dataset.theme = t; localStorage.setItem('tt-theme', t); const m = document.querySelector('meta[name=theme-color]'); if (m) m.content = '#16202a'; }
-theme(localStorage.getItem('tt-theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
-$('#themeBtn').onclick = () => { theme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'); show(tab); };
+// theme.js owns the colours. Canvas charts read them only when drawn, so a screen with a chart is drawn again; other screens keep what is typed in them.
+window.addEventListener('tt-theme', () => { if (document.querySelector('#main canvas')) show(tab); });
 
 const TABS = ['home', 'tests', 'generator', 'sniffer', 'results', 'config'];
 // Old links still work: #setup was the test list, #run / #monitor the live screen, #settings the settings, #about the About page.
@@ -36,7 +36,7 @@ export async function show(t, opts = {}) {
   t = tabOf(t) || 'home';
   // Opening Tests (tap, link, typed address) after a finished trip test gives the list again (the finished run is in Results; Clear does the same on the spot). A run that is still going stays.
   if (t === 'tests' && !S.live.running && S.live.done && !(S.live.profile && ['generator', 'sniffer'].includes(S.live.profile.kind) && !isTestset(S.live.profile))) { S.live.done = null; S.showDone = false; }      // a finished test set behaves like a finished trip test: opening Tests gives the list again (its result is in Results)
-  tab = t; setRefreshTarget(null); const hash = sub ? `${t}/${sub}` : t; if (location.hash.slice(1) !== hash) { lastHash = hash; location.hash = hash; }      // our own hash change must not render the screen a second time
+  tab = t; document.body.dataset.gtab = t; setRefreshTarget(null); const hash = sub ? `${t}/${sub}` : t; if (location.hash.slice(1) !== hash) { lastHash = hash; location.hash = hash; }      // our own hash change must not render the screen a second time
   setScreen(t === 'tests' ? 'setup' : t === 'config' ? 'settings' : t, t);
   $$('#tabs button').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === t));
   $('#setupBtn').setAttribute('aria-selected', t === 'config');
@@ -112,7 +112,7 @@ async function start() {
   $('#piName').title = (hw.model ? `Running on: ${hw.model}${hw.is_pi5 ? '' : ' — built for the Raspberry Pi 5; this works but is not the target'}` : 'Not a Raspberry Pi (development PC). Built for the Raspberry Pi 5.') + ' · tap for Setup';
   await initSetup();
   initAiGuide(); initTransport(show);
-  initLamps();
+  initLamps(); initGoose();
   $('#appVer').addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); show('config/help'); });   // the version label opens Help (About)
   connectWS();
   const h = location.hash.slice(1);

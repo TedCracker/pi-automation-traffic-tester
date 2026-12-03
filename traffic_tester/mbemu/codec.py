@@ -17,6 +17,12 @@ SimCodec message (4 characters, each 8 data bits):
     char 1 : TMB1..8, copy 1  (bit0 = TMB1)
     char 2 : TMB1..8, copy 2
     char 3 : TMB1..8, copy 3                      -> every bit travels 3 times; the receiver requires all copies to agree
+
+SimCodec attention (re-sync) message, used only with SEL behaviour on (Settings.realism = "sel"): SEL relays send an attention message carrying the
+TXIDs heard so far after two consecutive errors (SEL-311C manual H.3).  SEL's encoding is not public; ours:
+    char 0 : 0b110 00000                          -> attention pattern
+    char 1..3 : bit n set = TXID n is in the attention (IDs 0..7), 3 copies that must agree
+An older emulator does not know this pattern and skips it as junk (it never starts a message there).
 """
 from __future__ import annotations
 
@@ -24,6 +30,7 @@ from dataclasses import dataclass, field
 from typing import Dict, List, Optional
 
 SIM_SYNC = 0b101
+SIM_ATT = 0b110
 SIM_LABEL = "SimCodec — emulator-to-emulator only, not SEL wire-compatible"
 ID_MAX = 31
 
@@ -49,6 +56,7 @@ class Decoded:
     echo_seq: Optional[int] = None
     echo_ts_us: Optional[int] = None
     hold_us: Optional[int] = None
+    att: bool = False                     # SimCodec attention (re-sync) message: copies hold the TXID mask, msg_id is None
 
 
 class Codec:
@@ -81,17 +89,24 @@ class SimCodec(Codec):
         b = bits & 0xFF
         return bytes([(SIM_SYNC << 5) | (tx_id & ID_MAX), b, b, b])
 
+    def encode_att(self, mask: int) -> bytes:
+        m = mask & 0xFF
+        return bytes([SIM_ATT << 5, m, m, m])
+
     def decode(self, chars: List[RxChar]) -> Decoded:
         if len(chars) != self.chars_per_msg:
             return Decoded(False)
         err = next((c.err for c in chars if c.err), None)
         head = chars[0].value
+        copies = [chars[1].value, chars[2].value, chars[3].value]
+        if head == SIM_ATT << 5:
+            return Decoded(True, err, copies, None, att=True)
         if (head >> 5) != SIM_SYNC:
             return Decoded(False, err)
-        return Decoded(True, err, [chars[1].value, chars[2].value, chars[3].value], head & ID_MAX)
+        return Decoded(True, err, copies, head & ID_MAX)
 
     def looks_like_start(self, value: int) -> bool:
-        return (value >> 5) == SIM_SYNC
+        return (value >> 5) == SIM_SYNC or value == SIM_ATT << 5
 
     def corrupt_copy(self, msg: bytes, copy: int, bit: int) -> bytes:
         m = bytearray(msg)

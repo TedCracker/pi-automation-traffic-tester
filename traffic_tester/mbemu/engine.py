@@ -130,10 +130,18 @@ class Emulator:
         self.t0, self.t0_real = t0, self.real()
         self.nominal_ns = s.nominal_ns()
         self.ch = Channel(s, t0, self._on_chan_event)
-        self.rx = RxBits(s.rmb_pu, s.rmb_do, s.rmb_default)
+        self.rx = RxBits(s.rmb_pu, s.rmb_do, s.rmb_default, s.fail_states() if s.sel else None)
+        # SEL attention / re-sync (SEL-311C H.3): after 2 consecutive errors we send attention messages (our TXID mask) instead of data
+        self.att_tx: Optional[int] = None       # the TXID mask we are sending in attention messages; None = sending data
+        self.err_run = 0                        # consecutive communications errors (rejected messages, missing-message periods)
+        self.att_good = 0                       # good data messages received while we are in attention
+        self.att_events = 0                     # times we started sending attention
+        self.att_rx = 0                         # attention messages received
+        self._silence_err_t: Optional[int] = None   # SEL mode: last time a silent period was counted as an error
         self.events: Deque[tuple] = deque(maxlen=EVENTS_MAX)
         self.events_total = 0
         self.tx_count = 0
+        self.att_tx_count = 0                  # attention (re-sync) messages sent instead of data
         self.tx_bytes = 0                      # bytes the link accepted (frames x size)
         self.rx_bytes = 0                      # bytes of the frames that arrived (good or rejected)
         self.gaps = RADIO.GapStats()           # how far apart good frames arrive: bursts = the radio bundles messages
@@ -174,7 +182,7 @@ class Emulator:
         self._echo_cand_prev: Optional[int] = None  # the candidate time before the last flip-back, and when that flip-back began
         self._echo_revert_t: Optional[int] = None
         self.echo_stale = 0                     # returns that flipped back within the hold: old data delivered late / twice by the link, not a round trip
-        self._echo_far_v = int(self.s.rmb_default[self.echo_idx]) if self.echo_on else 0   # far end: the echo value we hold (kept through a ROK drop)
+        self._echo_far_v = int(self.rx.state[self.echo_idx]) if self.echo_on else 0   # far end: the echo value we hold (kept through a ROK drop)
         self.rtt_ms: List[float] = []           # every sample (thinned when huge)
         self.rtt_t: List[float] = []            # ... and when (seconds since start), same thinning
         self._rtt_stride = 1
@@ -209,7 +217,7 @@ class Emulator:
         self._gen = getattr(self.link, "generation", 0)
         self._aligned = False
         self._user_mask = 0xFF & ~((1 << self.echo_idx) if self.echo_on else 0)       # the bits that are the user's (not the echo bit)
-        self._logged_mask = sum(1 << i for i in range(8) if self.s.rmb_default[i]) & self._user_mask
+        self._logged_mask = self.rx.value & self._user_mask
         self.startup_junk = 0
         self._lag = 0
         self.host_stalls = 0
@@ -232,15 +240,19 @@ class Emulator:
 
     def apply_settings(self, d: dict) -> None:
         """Settings that can change while running (counts, thresholds, labels, defaults): PU/DO, defaults, RBAD/CBAD, K, N, RTT_MAX, labels."""
-        live_ok = ("rmb_pu", "rmb_do", "rmb_default", "rbad_pu_s", "cbad_pu_pct", "cbad_window_s", "k_timing", "late_floor_ms", "rok_n",
+        live_ok = ("rmb_pu", "rmb_do", "rmb_default", "rmb_fl", "rbad_pu_s", "cbad_pu_pct", "cbad_window_s", "k_timing", "late_floor_ms", "rok_n",
                    "rtt_max_ms", "labels", "trip_every_s", "trip_bit")
         new = Settings.from_dict({**self.s.to_dict(), **{k: v for k, v in d.items() if k in live_ok}})
         with self.lock:
             for k in live_ok:
                 setattr(self.s, k, getattr(new, k))
-            self.ch.late_ns, self.ch.lost_ns = self.s.late_limit_ns(), max(3 * self.nominal_ns, 2 * self.s.late_limit_ns())
+            late = self.s.late_limit_ns()
+            self.ch.late_ns, self.ch.lost_ns = late, (late if self.s.sel else max(3 * self.nominal_ns, 2 * late))
             self.rx.pu, self.rx.do = list(self.s.rmb_pu), list(self.s.rmb_do)
-            self.rx.default = [1 if x else 0 for x in self.s.rmb_default]
+            if self.s.sel:
+                self.rx.fail = self.s.fail_states()
+            else:
+                self.rx.default = [1 if x else 0 for x in self.s.rmb_default]
             self._next_trip = self.mono() + int(self.s.trip_every_s * NS) if self.s.trip_every_s > 0 else None
 
     # ================================================================ events
@@ -442,6 +454,12 @@ class Emulator:
                 self.io.set_in(idx, 1 - self.io.ins[idx])
                 self._trip_count += 1
             self._next_trip = now + int(self.s.trip_every_s * NS)
+        if self.s.sel and not self.ch.rok and self.ch.first_rok is not None:
+            with self.lock:                  # SEL: each message slot with ROK=0 feeds the fail state (RMBnFL) through the PU/DO counts
+                changed = self.rx.feed_fail()
+                if changed:
+                    self._rmb_changed(changed, now, self.real(), via_msg=False, rok_before=0)
+                    self.io.write_outs(self.rx.value)
         bits = self._compose(now)
         chg = bits ^ self._prev_tmb
         if chg:
@@ -452,6 +470,9 @@ class Emulator:
         self.tx_bits = bits
         if self.codec.trip_frame:
             msg = self._frame(bits, now)
+        elif self.att_tx is not None:
+            msg = self.codec.encode_att(self.att_tx)
+            self.att_tx_count += 1
         else:
             msg = self.codec.encode(bits, self.s.tx_id)
         self.tx_count += 1
@@ -538,6 +559,11 @@ class Emulator:
             reason = "crc"
         elif d.copies[0] != d.copies[1] or d.copies[0] != d.copies[2]:
             reason = "consistency"
+        elif d.att:
+            if self._resync_on():
+                self._attention_rx(d.copies[0], t, t_r)
+                return
+            reason = "framing"                         # an attention message without SEL behaviour: not a message we use
         else:
             if self.s.loopback_test:
                 if d.msg_id == self.s.tx_id:
@@ -551,7 +577,7 @@ class Emulator:
         # inter-arrival check (spec 3.4).  Only while ROK is 1: once a gap has already dropped ROK (a "missing" event) the message that ends the gap is
         # the link coming back and counts toward re-asserting ROK; rejecting it for the very gap that was already counted would punish it twice.
         # (the time our own loop was late in this pass is not the link's fault: data that waited in the port buffer while the host stalled is not "late")
-        if reason is None and ch.rok and ch.last_arrival is not None and t - ch.last_arrival - self._lag > ch.late_ns:
+        if reason is None and not self.s.sel and ch.rok and ch.last_arrival is not None and t - ch.last_arrival - self._lag > ch.late_ns:
             reason = "timing"
         if d.msg_id is not None:
             self.ids_seen[d.msg_id] = self.ids_seen.get(d.msg_id, 0) + 1
@@ -572,6 +598,11 @@ class Emulator:
             if g > self.gap_max:
                 self.gap_max = g
         before = ch.rok
+        self.err_run = 0
+        if self.att_tx is not None:                      # our assumption (SEL does not say how the second relay leaves attention): 2 good data messages
+            self.att_good += 1
+            if self.att_good >= 2:
+                self._att_leave(t, "2 good data messages")
         rose = ch.good(t, loop_ok)
         self.rx_bits_raw = bits
         self.rx_chip_id += 1
@@ -611,8 +642,53 @@ class Emulator:
                 self._rtt_record(t, rtt_us / 1000.0)
         return True
 
+    # ---------------------------------------------------------------- SEL attention / re-sync (SEL-311C manual H.3)
+    def _resync_on(self) -> bool:
+        return self.s.sel and self.s.resync
+
+    def _comm_error(self, t: int) -> None:
+        """A communications error: after two in a row we stop sending data and send attention with our TXID."""
+        if not self._resync_on():
+            return
+        self.err_run += 1
+        if self.err_run >= 2 and self.att_tx is None:
+            self.att_tx = 1 << self.s.tx_id
+            self.att_good = 0
+            self.att_events += 1
+            self.log(t, "STATUS", "RESYNC", 1, "2 consecutive errors: sending attention")
+
+    def _att_leave(self, t: int, why: str) -> None:
+        self.att_tx = None
+        self.att_good = 0
+        self.log(t, "STATUS", "RESYNC", 0, why)
+
+    def _attention_rx(self, mask: int, t: int, t_r: int) -> None:
+        self.att_rx += 1
+        own = 1 << self.s.tx_id
+        drop = False
+        if mask & own and mask & ~own:
+            if self.att_tx is not None:
+                self._att_leave(t, "attention came back with our TXID")
+        elif not mask & own:
+            drop = True
+            self.att_tx = (self.att_tx or 0) | mask | own
+            self.att_good = 0
+        elif self.s.loopback_test:                          # only our own TXID: our message looped back, and that is expected
+            if self.att_tx is not None:
+                self._att_leave(t, "loopback")
+        else:
+            drop = True
+            self.att_tx = own
+        was = self.ch.rok
+        self.ch.attention(t, drop)
+        self.rx_chip_id += 1
+        self.chips_rx.append((self.rx_chip_id, t, None, "resync"))
+        if was and not self.ch.rok:
+            self._to_defaults(t, t_r)
+
     def _reject(self, t: int, t_r: int, reason: str, bits: Optional[int]) -> None:
         was = self.ch.rok
+        self._comm_error(t)
         self.ch.bad(t, reason)
         self.rx_chip_id += 1
         self.chips_rx.append((self.rx_chip_id, t, bits, reason))
@@ -625,6 +701,9 @@ class Emulator:
             self._echo_clear()
             self.echo_dirty = True
             self.echo_discarded += 1
+        if self.s.sel:                                  # SEL: nothing jumps; the fail state goes through the PU/DO counts message by message (see _tx_step)
+            self.rx.reset_counts()
+            return
         changed = self.rx.to_defaults()
         self._rmb_changed(changed, t, t_r, via_msg=False, rok_before=0)
         self.io.write_outs(self.rx.value)
@@ -700,6 +779,11 @@ class Emulator:
                 self.rx_chip_id += 1
                 self.chips_rx.append((self.rx_chip_id, now, None, "missing"))
                 self._to_defaults(now, self.real())
+            if self._resync_on():                            # silence counts as an error once per 3-message time (SEL: "no message ... three messages")
+                ref = max(self.ch.last_arrival if self.ch.last_arrival is not None else self.t0, self._silence_err_t or 0)
+                if now - self._lag - ref > self.ch.late_ns:
+                    self._silence_err_t = now
+                    self._comm_error(now)
             if self.s.echo_role == "near" and self.ch.rok and self.t_echo_tx is not None and not self.rtt_alarm and self.echo_cand is None:   # an edge that is back and only being held is not late
                 ref = max(self.t_echo_tx, self.ch.rok_since or 0)         # time since the last edge was launched (or the link came back)
                 if now - ref > int(self.s.rtt_max_ms * 1e6):
@@ -807,6 +891,7 @@ class Emulator:
             "rok": st["rok"], "rbad": st["rbad"], "cbad": st["cbad"], "lbok": st["lbok"], "lost": st["lost"], "loopback": st["loopback"],
             "rtt_alarm": self.rtt_alarm, "echo_role": self.s.echo_role, "echo_bit": self.s.echo_bit if self.echo_on else None,
             "tx_rate": round(self._rates[0], 1), "rx_rate": round(self._rates[1], 1),
+            "sel": self.s.sel, "resync": {"sending_attention": self.att_tx is not None, "started": self.att_events, "att_sent": self.att_tx_count, "att_received": self.att_rx},
             "channel": st, "counters": self.counters(), "rtt": self.rtt_stats(), "overrun_note": ov,
             "impair": {**self.imp.cfg, "active": self.imp.active(), **self.imp.stats()},
             "settings": self.s.to_dict(), "io": self.io.state(), "error": self.error, "tx_error": self.tx_error,
@@ -1048,6 +1133,10 @@ def _summary(self: "Emulator", threshold_ms: float = 60.0, percentile=99, max_lo
         "mode": "mirrored_bits", "emulator": 2, "codec": self.codec.label, "sel_compatible": self.codec.sel_compatible, "note": NOTE,
         "proto": self.s.proto, "name": self.name, "link": self.link.describe(), "baud": self.s.baud, "settings": self.s.to_dict(),
         "wire_period_ms": round(self.nominal_ns / 1e6, 4), "tx_msgs": self.tx_count, "tx_rate": round(self.tx_count / elapsed, 2),
+        "relay_model": self.s.relay_model, "relay_label": self.s.relay_desc(), "rate_mode": self.s.rate_mode, "line_hz": self.s.line_hz,
+        "msg_rate_planned": round(NS / max(1, self.nominal_ns), 2), "line_util_pct": self.s.line_util_pct(),
+        "line_util_measured_pct": round(100.0 * (self.tx_count / elapsed) * self.s.wire_ns() / NS, 1),
+        "timed_match": self.s.timed_match if self.codec.trip_frame and self.s.rate_mode != "max" else None,
         "rx_msgs": self.rx_count, "rx_good": st["msgs_good"], "rx_rate": round(self.rx_count / elapsed, 2), "rejects": st["rejects"],
         "rok_drops": st["rok_drops"], "rbad_events": st["rbad_events"], "cbad_events": st["cbad_events"], "lost_events": st["lost_events"],
         "unavail_pct": st["unavail_pct"], "availability_pct": st["availability_pct"], "down_pct": st["unavail_pct"], "longest_outage_ms": st["longest_outage_ms"],
@@ -1057,6 +1146,7 @@ def _summary(self: "Emulator", threshold_ms: float = 60.0, percentile=99, max_lo
         "impair": {**self.imp.cfg, **self.imp.stats()}, "events_total": self.events_total, "one_way_note": note, "echo_note": echo_note,
         "overrun_available": bool(self.link.overrun_available) if getattr(self.link, "char_mode", "plain") == "parmrk" else None,
         "driver_errors": dict(self.errors_seen), "tx_late_max_ms": round(self.tx_late_max_ns / 1e6, 3), "host_stalls": self.host_stalls, "tx_skipped": self.tx_skipped,
+        "sel_behaviour": self.s.sel, "resync_events": self.att_events, "att_sent": self.att_tx_count, "att_received": self.att_rx,
         "loopback_seen": st["loopback"], "ids_seen": dict(self.ids_seen), "events_log": self.events_view(5000), "echo_changes": self.echo_changes,
         "startup_junk": self.startup_junk,
         "frame_mode": bool(self.codec.trip_frame), "frames": self.frames(),

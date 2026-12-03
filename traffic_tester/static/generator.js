@@ -442,7 +442,7 @@ function liveInit() {
   const mk = (el, label) => { const w = Math.max(200, el.clientWidth); const ser = Array.from({ length: nst }, (_, k) => ({ label: names[k] || `Stream ${k + 1}`, stroke: PAL[k % PAL.length], width: 1.6, points: { show: false }, spanGaps: false }));
     const p = new uPlot({ plugins: [markPlugin(() => S.live.marks)], width: w, height: 200, padding: [8, 8, 0, 0], legend: { show: false }, scales: { x: { time: false }, y: { range: (u, a, b) => [0, Math.max(1, (b || 0) * 1.15)] } }, axes: [{ ...axis, label: 'seconds' }, { ...axis, label, size: 56 }], series: [{ label: 'Time' }, ...ser] }, [[], ...ser.map(() => [])], el); G.plots.push(p); return p; };
   G.c1 = mk($('#gC1'), 'Mb/s'); G.c2 = mk($('#gC2'), 'ms');
-  const leg = names.map((n, k) => `<span style="color:${PAL[k % PAL.length]}">▬ ${esc(n)}</span>`).join(' ');
+  const leg = names.map((n, k) => `<span><span aria-hidden="true" style="color:${PAL[k % PAL.length]}">▬</span> ${esc(n)}</span>`).join(' ');
   $('#gLeg1').innerHTML = leg + ' · Mb/s';
   liveUpdate();
 }

@@ -1,0 +1,146 @@
+/* GOOSE-style skin. Loaded last. Visual language only (cyan accent family, coloured card edges, monospace numbers). System fonts, no CDN.
+   Two palettes: dark (the GOOSE colours) and a matching light one. theme.js picks; text colours are WCAG AA on their surfaces in both. */
+:root{
+  --r:10px;
+  --accent:#006f94;--accent-ink:#fff;--accent-soft:#dff3fb;
+  --bg:#f3f5f8;--panel:#fff;--panel2:#f6f8fa;--text:#1f2328;--muted:#4f5862;--line:#d0d7de;
+  --pass:#116329;--pass-soft:#dafbe1;--fail:#b3202a;--fail-soft:#ffebe9;--warn:#7d4e00;--warn-soft:#fff3c4;--req:#0b61c4;--rep:#7a3fc4;
+  --chrome:#fff;--chrome2:#fff;--chrome-line:#d0d7de;--chrome-ink:#1f2328;--chrome-mute:#4f5862;--chrome-hover:rgba(31,35,40,.06);
+  --lamp-off:#8c959f;--lamp-ok:#116329;--lamp-warn:#9a6700;--lamp-bad:#cf222e;
+  --c-sub:#8250df;--c-serial:#9a6700;--c-scada:#1a7f37;--c-fit:#0786b5;--c-fan:#bc4c00;--c-da:#0969da;--c-link:#6e7781;--c-mine:#bf3989;
+}
+[data-theme=dark]{
+  --bg:#0d1117;--panel:#161b22;--panel2:#1c2230;--text:#e6edf3;--muted:#9aa4af;--line:#30363d;
+  --accent:#00bcff;--accent-ink:#04131d;--accent-soft:#0c2d3f;
+  --pass:#3fb950;--pass-soft:#12261a;--fail:#ff7b72;--fail-soft:#3a1618;--warn:#d29922;--warn-soft:#33270d;--req:#00bcff;--rep:#b18cff;
+  --chrome:#161b22;--chrome2:#0d1117;--chrome-line:#30363d;--chrome-ink:#e6edf3;--chrome-mute:#9aa4af;--chrome-hover:rgba(255,255,255,.07);
+  --lamp-off:#56677a;--lamp-ok:#3fb950;--lamp-warn:#d29922;--lamp-bad:#f85149;
+  --c-sub:#a371f7;--c-serial:#d29922;--c-scada:#3fb950;--c-fit:#00bcff;--c-fan:#f0883e;--c-da:#58a6ff;--c-link:#8b949e;--c-mine:#db61a2;
+}
+/* paper is always light, whatever the screen shows */
+@media print{
+  :root,[data-theme=dark]{--bg:#fff;--panel:#fff;--panel2:#f6f8fa;--text:#1f2328;--muted:#4f5862;--line:#d0d7de;--accent:#006f94;--accent-ink:#fff;--accent-soft:#dff3fb;
+    --pass:#116329;--pass-soft:#dafbe1;--fail:#b3202a;--fail-soft:#ffebe9;--warn:#7d4e00;--warn-soft:#fff3c4;--chrome:#fff;--chrome2:#fff;--chrome-line:#d0d7de;--chrome-ink:#1f2328;--chrome-mute:#4f5862;color-scheme:light!important}
+}
+
+/* ---------- the theme switch (header, every page) and the knob at the top of Home ---------- */
+.themesw{display:inline-flex;align-items:center;justify-content:center;flex:none;min-width:56px;height:40px;padding:0;margin:0;border:0;background:transparent;cursor:pointer}
+.tsw{position:relative;display:flex;align-items:center;justify-content:space-between;width:52px;height:26px;padding:0 6px;border-radius:13px;border:1px solid var(--chrome-line);background:var(--panel2);color:var(--chrome-mute);box-sizing:border-box}
+.tsw::before{content:"";position:absolute;top:2px;left:2px;width:20px;height:20px;border-radius:50%;background:var(--accent);transition:left .15s}
+.tsw svg{position:relative;z-index:1}
+.themesw[aria-checked=false] .sun,.themesw[aria-checked=true] .moon{color:var(--accent-ink)}
+.themesw[aria-checked=true] .tsw::before{left:28px}
+.themeknob{display:flex;align-items:center;justify-content:flex-end;gap:10px;margin:0 0 10px}
+.themeknob>span{font:700 10px/1.2 var(--font);text-transform:uppercase;letter-spacing:.09em;color:var(--muted)}
+.tkseg{display:inline-flex;padding:2px;gap:2px;border:1px solid var(--line);border-radius:99px;background:var(--panel)}
+.tkseg button{min-height:44px;min-width:92px;padding:0 14px;border:0;border-radius:99px;background:transparent;color:var(--muted);font-weight:600;font-size:13px;cursor:pointer}
+.tkseg button[aria-pressed=true]{background:var(--accent);color:var(--accent-ink)}
+
+/* the instrument skin assumed a dark header and transport bar in both themes: follow the palette instead */
+.lp:hover,.lp.open,nav#tabs button:hover,.transport .tb-btn:not(:disabled):hover{background:var(--chrome-hover)}
+.transport .tb-btn{background:var(--chrome-hover)}
+.transport #tbTime,.banner.run .stime{color:var(--chrome-ink)}
+.banner.run{border:1px solid var(--chrome-line)}
+.banner.run .sline{background:var(--chrome-hover)}
+/* text on an accent fill: white on the light theme's deep cyan, dark ink on the dark theme's bright cyan */
+.pcard .acts .btn.primary,.tag.loaded,.gedit .seg button.on,.tslen .seg button.on,.ntlen button.on,.stepsform .seg button.on,.wbbar .btn[aria-pressed=true]{color:var(--accent-ink)}
+/* white text needs the deep red / green in both themes (the dark theme's --fail / --pass are bright text colours) */
+.btn.danger,.mbctl .btn.on{background:var(--v-fail);border-color:var(--v-fail);color:#fff}
+.lamp.on{background:var(--v-pass);border-color:var(--v-pass)}
+/* a broken lane is faded, its words stay readable */
+.mblane.grey{opacity:1}.mblane.grey>:not(.mblabel):not(.mbrate){opacity:.5}
+/* hard-coded light-theme colours that were unreadable in the dark one (and the reverse) */
+.gtab tr.amb td,.tstab tr.amb td,[data-theme=dark] .tstab tr.amb td{background:var(--warn-soft)}
+.gtab tr.bad td,.tstab tr.bad td,[data-theme=dark] .tstab tr.bad td{background:var(--fail-soft)}
+.gtab td.amb,.gtab tr.amb td.n,.tstab td.amb,.tstab .stw.amb{color:var(--warn)}
+.tstab .stw{color:var(--pass)}
+.gtab td.bad,.gtab tr.bad td.n,.tstab td.bad,.tstab .stw.bad,.gedit .why.bad,.gtiles .bad b,.panel.live header span{color:var(--fail)}
+
+.stat b,.big,.stime,.gk b,.gpill,.pcard .meta,.glib small,#tbTime,.gstrip{font-family:var(--mono)}
+nav#tabs button[aria-selected=true]{color:var(--accent);box-shadow:inset 0 -2px 0 var(--accent)}
+.banner.run .sline i{background:var(--accent)}
+.banner.run .big{color:var(--lamp-ok)}
+.pill.run{background:#0969a8}
+.card,.panel{border-radius:10px}
+.card>h2:first-child,.card>.row.sp:first-child:has(>h2:first-child){border-radius:9px 9px 0 0}
+.panel>header{border-radius:9px 9px 0 0}
+.btn,.btn.primary,.btn.small,.stat,.node,.pcard,.check{border-radius:8px}
+@media (max-width:820px),(max-height:480px) and (max-width:1000px){nav#tabs button[aria-selected=true]{color:var(--accent);box-shadow:inset 0 3px 0 var(--accent)}}
+
+/* header status pills */
+.ghead{display:flex;align-items:center;gap:8px;margin:0 0 10px}
+.ghead .gpills{flex:1;min-width:0}
+.ghead .themesw{min-width:56px;height:44px}
+.gpills{display:flex;gap:6px;flex-wrap:wrap}
+.gpill{display:inline-flex;align-items:center;gap:7px;padding:4px 11px;border-radius:99px;border:1px solid var(--line);background:var(--panel);font-size:11.5px;line-height:1.5;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.gpill i{width:8px;height:8px;border-radius:50%;background:var(--muted);flex:none}
+.gpill.ok i{background:var(--lamp-ok)}.gpill.warn i{background:var(--lamp-warn)}.gpill.bad i{background:var(--lamp-bad)}
+.gpill.port{color:var(--accent)}
+
+/* coloured category edges */
+[data-gcat=substation]{--cat:var(--c-sub)}[data-gcat=serial]{--cat:var(--c-serial)}[data-gcat=scada]{--cat:var(--c-scada)}[data-gcat=fit]{--cat:var(--c-fit)}
+[data-gcat=fan]{--cat:var(--c-fan)}[data-gcat=da]{--cat:var(--c-da)}[data-gcat=link]{--cat:var(--c-link)}[data-gcat=mine]{--cat:var(--c-mine)}
+.pcard[data-gcat],.glib button[data-gcat]{border-left:4px solid var(--cat)}
+.gchips{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 12px}
+.gchips button{min-height:44px;min-width:48px;padding:4px 13px;border-radius:99px;border:1px solid var(--line);background:var(--panel);cursor:pointer;font-size:12.5px;font-weight:600;color:var(--muted)}
+.gchips button[aria-pressed=true]{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
+.gchips button[data-gcat]::before{content:"";display:inline-block;width:8px;height:8px;border-radius:2px;background:var(--cat);margin-right:6px}
+h3.grp[data-gcat]{border-left:3px solid var(--cat);padding-left:8px}
+
+/* home: test library column */
+.ghome{display:grid;grid-template-columns:230px minmax(0,1fr);gap:14px;align-items:start}
+.glib header a{font-size:11px}
+.glib .pbody{display:flex;flex-direction:column;gap:8px}
+.glib button{text-align:left;padding:9px 11px;border:1px solid var(--line);border-radius:8px;background:var(--panel2);cursor:pointer;min-height:44px}
+.glib button:hover{border-color:var(--accent);border-left-color:var(--cat)}
+.glib button b{display:block;font-size:13px;line-height:1.3}
+.glib button small{display:block;font-size:10.5px;margin-top:2px}
+@media(max-width:900px){.ghome{grid-template-columns:minmax(0,1fr)}.glib .pbody{display:grid;grid-template-columns:1fr 1fr}.glib button b{font-size:12px}}
+
+/* run screen: path strip, KPI tiles, trend, event chips */
+.gpath .link{padding:4px 0}
+.ghops{display:flex;flex-wrap:wrap;gap:4px 18px;justify-content:center;font:11.5px/1.5 var(--mono);color:var(--muted);margin-top:6px}
+.ghops b{color:var(--text);font-weight:600}.ghops em{font-style:normal;color:var(--warn)}
+#stats.tiles .stat{padding:12px 14px}
+#stats.tiles .stat b{font-size:28px;font-weight:700}
+.gk{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin-bottom:12px}
+.gk>div{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 12px;min-width:0}
+.gk small{display:block;font:700 10px/1.3 var(--font);text-transform:uppercase;letter-spacing:.07em}
+.gk b{display:block;font-size:28px;line-height:1.25;overflow:hidden;text-overflow:ellipsis}
+.gk b.ok{color:var(--pass)}.gk b.amb{color:var(--warn)}.gk b.bad{color:var(--fail)}
+.gk span{display:block;font-size:11px;color:var(--muted)}
+.gtrend svg{display:block;width:100%;height:150px}
+.gevents{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px;align-items:stretch}
+.gevents button{text-align:left;min-height:44px;padding:6px 13px;border-radius:8px;border:1px solid var(--ev);background:var(--panel);cursor:pointer}
+.gevents button b{display:block;font-size:13px}.gevents button small{display:block;font-size:10.5px}
+.gevents button[aria-pressed=true]{background:var(--ev);color:#04131d}.gevents button[aria-pressed=true] small{color:#04131d}
+.gevents button.off{border-style:dashed}
+.gevents [data-ev=congestion]{--ev:#d29922}.gevents [data-ev=failover]{--ev:#f85149}.gevents [data-ev=delay]{--ev:#00bcff}.gevents [data-ev=burst]{--ev:#a371f7}
+@media(max-width:820px){.gk{grid-template-columns:repeat(2,minmax(0,1fr))}.gk b,#stats.tiles .stat b{font-size:23px}.gevents button{flex:1 1 44%}.gpath .node small{font-size:10px}}
+
+/* sniffer: field guide */
+.gguide .pbody{overflow:auto}
+.gguide dt{color:var(--pass);font-weight:700;font-size:12.5px;margin-top:10px}.gguide dt:first-child{margin-top:0}
+.gguide dd{margin:2px 0 0;font-size:12px;color:var(--muted);line-height:1.45}
+.tree .lay>summary b{color:var(--accent)}
+.pklist .c-p b{display:inline-block;padding:0 6px;border-radius:4px;background:var(--accent-soft);color:var(--accent);font-size:10.5px}
+@media(min-width:821px){.wbside>.gguide{display:flex;flex-direction:column}}
+@media(max-width:820px){.wbside:not([data-tab=guide])>.gguide{display:none}.wbside[data-tab=guide]>.gguide{display:block}.wbside[data-tab=guide][data-open="0"]>.gguide{display:none}}
+@media(max-width:820px){.wbside .gguide{display:none}.wbside[data-tab=guide][data-open="1"] .gguide{display:block}.wbside[data-tab=guide] .wbtabs button[data-tab=guide]{color:var(--accent);border-bottom-color:var(--accent)}}
+@media(min-width:1280px){body[data-gtab=sniffer] main{max-width:1500px}.wb .wbgrid{grid-template-columns:minmax(0,1.5fr) minmax(540px,1fr)}.wb .wbside{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:0 12px;align-content:start}.wb .wbside>*{grid-column:1;min-width:0}.wb .wbside>.gguide{grid-column:2;grid-row:1/span 3;align-self:start}}
+@media(max-width:1600px){.ghome .homecols{grid-template-columns:minmax(0,1fr)}}
+
+/* teal left-overs of the instrument skin -> the accent */
+.transport .tb-start{background:#00bcff;color:#04131d}      /* dark ink on cyan: the same in both themes */.transport .tb-start:hover:not(:disabled){background:#4dd2ff}
+.transport .tb-start[data-state=running]{background:var(--v-fail);color:#fff}
+.top .setup-ico[aria-selected=true]{color:var(--accent);border-color:var(--accent)}
+@media(min-width:821px){nav#tabs button[aria-selected=true]{background:var(--accent-soft)}}
+@media(min-width:1000px) and (min-height:481px){nav#tabs button[aria-selected=true]{box-shadow:inset 3px 0 0 var(--accent)}}
+.swb.on,.spark i{background:var(--accent)}.vt.run{background:#0969a8}
+.capchip.on{color:var(--accent);border-color:var(--accent);background:var(--accent-soft)}
+.pr.sel{background:var(--accent-soft);box-shadow:inset 3px 0 0 var(--accent)}
+.ptab[aria-selected=true],.wbside .wbtabs button[aria-selected=true]{border-bottom-color:var(--accent)}
+.wbside .wbtabs button[aria-selected=true]{color:var(--accent)}
+.transport .tb-start[data-state=running]:hover:not(:disabled){background:#da3633;color:#fff}
+@media(min-width:1280px){body[data-gtab=home] main{max-width:1440px}.wb .wbside>.flw{grid-column:1/-1}.wb .wbside>.gguide{grid-row:1/span 2}}
+@media(max-width:820px){.wbside .wbtabs button{font-size:11.5px;border-radius:0;padding:0 2px}}

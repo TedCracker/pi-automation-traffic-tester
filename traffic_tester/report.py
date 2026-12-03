@@ -152,12 +152,17 @@ def _mb_latency(mb: dict, t: dict, r: dict) -> List:
                       "One way is about half of it, an estimate; true one-way needs GPS time (not built in). Lost frames are counted exactly from the frame numbers.", BODY)]
 
 
+def _relay_rate(mb: dict) -> str:
+    from .mbemu.relays import rate_sentence
+    return rate_sentence(mb)
+
+
 def _mb_emulator(mb: dict) -> List:
     """Mirrored Bits emulator section: transfer time, availability, RBAD / CBAD, rejects by reason, inter-arrival histogram, impairment, event log."""
     t, r, rej, imp = mb.get("transfer") or {}, mb.get("rtt") or {}, mb.get("rejects") or {}, mb.get("impair") or {}
     out: List = [Paragraph("Mirrored Bits channel", H3),
                  Paragraph(f"Two Mirrored Bits emulators at {mb.get('baud')} baud (PROTO {mb.get('proto')} on this Pi), one full message every {mb.get('wire_period_ms')} ms in each direction. "
-                           f"Message format: <b>{'Timed' if mb.get('frame_mode') else 'Real Mirrored Bits load'}</b> ({mb.get('codec')}).", BODY),
+                           f"Message format: <b>{'Timed' if mb.get('frame_mode') else 'Real Mirrored Bits load'}</b> ({mb.get('codec')}). {_relay_rate(mb)}", BODY),
                  *_mb_latency(mb, t, r),
                  Spacer(1, 3),
                  _tbl([["ROK availability", "ROK was 0", "Longest outage", "ROK drops", "RBAD events", "CBAD events", "Lost-channel", "Echo alarms"],

@@ -8,6 +8,7 @@ import { openNewTest, newTestOpen, closeNewTest } from './newtest.js';
 import { Job } from './job.js';
 import { setLoaded, loadedProfile } from './transport.js';
 import { baselineCardHtml, openBaseline } from './baseline.js';
+import { CATS, category, chipsHtml, applyChip } from './goose.js';
 
 let goNext = () => { };
 
@@ -30,6 +31,7 @@ export async function renderSetup(root, onStart) {
 function listClick(ev, root) {
   if (newTestOpen()) return;                            // the form handles its own taps (data-nt)
   if (ev.target.closest('[data-baseline]')) return openBaseline(goNext);
+  const g = ev.target.closest('[data-gchip]'); if (g) return applyChip(root, g.dataset.gchip);
   const a = ev.target.closest('[data-act]'); if (!a) return;
   if (a.classList.contains('pcard') && ev.target.closest('details.more')) return;       // the ⋮ button itself is not a tap on the card
   const act = a.dataset.act, id = +a.dataset.id;
@@ -39,14 +41,14 @@ function listClick(ev, root) {
 
 const WIDE = matchMedia('(min-width:701px)');            // wide screens show Delete / Hide as clear buttons; phones keep them in the ⋮ menu (one place only, never both)
 const trips = () => S.profiles.filter(p => !p.kind || p.kind === 'trip' || isTestset(p));          // the Tests list: trip tests and test sets
-// Test sets in groups (docs/design/UX-INSTRUMENT-FABLE.md 5.2): DA, FAN, Link basics, My tests. A test set names its own group; the older trip tests fall into the group they belong to.
-const GROUPS = [['da', 'DA · distribution automation'], ['fan', 'FAN · many apps, one link'], ['fit', 'Fitness for purpose · can this network carry it?'], ['link', 'Link basics'], ['mine', 'My tests']];
-const groupOf = p => isTestset(p) ? (p.builtin ? p.gen.testset.group : 'mine') : !p.builtin ? 'mine' : /^(DER|GOOSE|Mirrored|Recloser)/i.test(p.name) ? 'da' : /^FAN/i.test(p.name) ? 'fan' : 'link';
+// Test groups and filter chips (goose.js: one place decides which group a test belongs to).
+const GROUPS = CATS.map(([k, t]) => [k, t]);
+const groupOf = category;
 const tsLine = p => { const n = p.gen.streams.filter(s => s.enabled !== false).length, t = p.gen.testset; return `${n} application${n === 1 ? '' : 's'} · ${t.alone && n > 1 ? 'alone, then together' : 'together'}${t.fill ? ', plus fill' : ''} · ${dur(p.gen.duration_s)}${(t.lengths || []).length ? ' (length is a choice)' : ''}`; };
 const kindLine = p => isTestset(p) ? tsLine(p) : `${p.mode === 'mirrored' ? 'Mirrored Bits mode' : TRANSPORT_NAMES[p.transport]} · ${p.mode === 'mirrored' ? (p.transport === 'serial' ? p.serial.baud : p.mirrored.rate_baud) + ' baud · test bit every ' + p.mirrored.trip_every_s + ' s' : p.interval_ms + ' ms'} · ${dur(p.duration_s)} · limit ${p.threshold_ms} ms`;
 function tcardHtml(p, i, list) {
   const nm = esc(p.name);
-  return `<div class="pcard" data-act="info" data-id="${p.id}" data-tcard="1" tabindex="0" role="button" aria-label="${nm}: open what this test checks and how it works">
+  return `<div class="pcard" data-gcat="${groupOf(p)}" data-act="info" data-id="${p.id}" data-tcard="1" tabindex="0" role="button" aria-label="${nm}: open what this test checks and how it works">
     <div class="ptop"><h3>${isTestset(p) ? `<span class="pname ro">${nm}</span>` : `<button type="button" class="pname" data-act="rename" data-id="${p.id}" title="Tap the name to rename this test" aria-label="Rename">${nm}</button>`}
       <span class="tags">${loadedProfile() && loadedProfile().id === p.id ? '<span class="tag loaded" data-testid="tag-loaded">Loaded</span>' : ''}<span class="tag ${p.builtin ? 'preset' : ''}">${p.builtin ? 'Built-in' : 'Mine'}</span>${p.edited ? '<span class="tag edited">Edited</span>' : ''}</span></h3>
       <details class="more pmenu"><summary aria-label="More actions" title="More actions">⋮</summary><div>
@@ -73,13 +75,14 @@ function drawStep() {
   body.innerHTML = `<div class="listhead"><h1 style="margin:0">Tests</h1>
       <button type="button" class="btn primary big" data-act="create" data-testid="setup-create-custom-test" aria-label="＋ New test" title="Choose the port, the protocol and where to send: one page">＋ New test</button></div>
     <p class="sub">▶ Run opens a test ready to start. Tap a card to read what it checks. ＋ New test builds your own in four rows: Port, Protocol, From → To, Traffic.</p>
-    ${shown.length ? `<div id="testGrid">${GROUPS.map(([k, t]) => { const l = shown.filter(p => groupOf(p) === k), set = k === 'link' ? baselineCardHtml() : ''; return l.length || set ? `<h3 class="grp" data-testid="tests-group-${k}">${t}</h3><div class="grid g3">${set}${l.map((p, i) => tcardHtml(p, i, l)).join('')}</div>` : ''; }).join('')}</div>` : '<div class="card empty"><p>No tests in your list. Tap <b>＋ New test</b>, or show the hidden ones below.</p></div>'}
+    ${shown.length ? `${chipsHtml(new Set([...shown.map(groupOf), 'link']), S.wizard.chip || 'all')}<div id="testGrid">${GROUPS.map(([k, t]) => { const l = shown.filter(p => groupOf(p) === k), set = k === 'link' ? baselineCardHtml() : ''; return l.length || set ? `<h3 class="grp" data-gcat="${k}" data-testid="tests-group-${k}">${t}</h3><div class="grid g3">${set}${l.map((p, i) => tcardHtml(p, i, l)).join('')}</div>` : ''; }).join('')}</div>` : '<div class="card empty"><p>No tests in your list. Tap <b>＋ New test</b>, or show the hidden ones below.</p></div>'}
     ${hid.length ? `<details class="hidden-tests card" id="hiddenTests" ${S.wizard.hiddenOpen ? 'open' : ''}><summary>Show hidden tests (${hid.length})</summary>
       ${hid.map(p => `<div class="hrow"><span><b>${esc(p.name)}</b> <span class="muted">· ${p.builtin ? 'built-in' : 'mine'}</span></span><button type="button" class="btn small" data-act="unhide" data-id="${p.id}">Show again</button></div>`).join('')}
       <div class="row" style="margin-top:10px"><button type="button" class="btn small" data-act="restoreAll">Restore all hidden tests</button></div></details>` : ''}
     <div class="tools" style="margin-top:14px"><span class="muted" style="font-size:.85rem">Tests as files:</span><button class="btn small" data-act="imp">⤒ Import</button><button class="btn small" data-act="expAll">⤓ Export all</button></div>
     <input type="file" id="impFile" accept="application/json,.json" hidden>`;
   const hd = $('#hiddenTests', root); if (hd) hd.ontoggle = () => { S.wizard.hiddenOpen = hd.open; };
+  applyChip(root, S.wizard.flash ? 'all' : S.wizard.chip || 'all');
   if (S.wizard.flash) { const c = $(`.pcard[data-id="${S.wizard.flash}"]`, root); S.wizard.flash = null; if (c) { c.classList.add('flash'); c.scrollIntoView({ block: 'center' }); } }
   $('#impFile', root).onchange = async e => {
     const f = e.target.files[0]; if (!f) return;
@@ -113,6 +116,7 @@ async function openPage(id, mode) {
 const create = () => openPage(null, 'new');
 const edit = id => openPage(id, 'edit');
 const pick = id => { setLoaded(id); return openPage(id, 'run'); };
+export const openTest = pick;
 
 // Start from anywhere: open the test on this screen and press its Start as soon as the checks pass (stops when the checks fail, or the page changes).
 export async function autoRun(id, alive = () => true) {

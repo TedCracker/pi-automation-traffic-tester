@@ -646,21 +646,97 @@ TRIP_INFO = {
 
 
 TRIP_INFO["DER trip \u2014 Mirrored Bits mode"] = {
-    "what": "A pair of Mirrored Bits emulators, one at each end of the link, to see whether the link carries a protection channel the way a relay pair needs it. Both ends send messages nonstop and check every one they receive. Two message formats, picked in the test settings: TIMED (the default, recommended) sends numbered, time-stamped frames, so the round trip of every frame is measured and lost, out-of-order and corrupted frames are told apart; REAL MIRRORED BITS LOAD (SimCodec) sends full 4-character messages back to back like a relay channel and shows whether the channel stays up (ROK / RBAD / CBAD). Both are our own formats, emulator-to-emulator only, NOT wire-compatible with SEL relays.",
-    "how": "TIMED (default): each Pi sends a 19-byte frame carrying eight bits, a frame number, its send time, the number and send time of the last frame it heard from the other end, and a CRC. Each side works out the round trip of every frame from that echo, with no clock sync (about 12,000 round-trip numbers a minute, so the 99th percentile is solid), and counts lost frames exactly from the frame numbers, out-of-order frames and CRC errors separately. The time limit is held against HALF the round trip: an estimate of the one-way time, labelled as such, because a true one-way time needs GPS time on both Pis (not built in). REAL MIRRORED BITS LOAD: each Pi has 8 transmit bits (TMB1-8) and 8 receive bits (RMB1-8) and sends all 8 bits (three copies of each, plus an ID) back to back at the channel speed; a bad, late or missing message puts ROK to 0 at once, RBAD asserts when ROK stays 0 for a while, CBAD when ROK was 0 too much of a rolling window; one bit (TMB8) is an echo that gives a round trip every time it returns (few numbers a minute, but the nonstop load of a real channel). Every 2 s the starting Pi also flips TMB1. The live screen shows both ends and lets you flip bits, break the link or add delay, jitter, drops and bit errors. Runs 10 minutes.",
+    "what": "A pair of Mirrored Bits emulators, one at each end of the link, to see whether the link carries a protection channel the way a relay pair needs it. Both ends send messages nonstop and check every one they receive. Two message formats, picked in the test settings: TIMED (the default, recommended) sends numbered, time-stamped frames, so the round trip of every frame is measured and lost, out-of-order and corrupted frames are told apart; REAL MIRRORED BITS LOAD (SimCodec) sends full 4-character messages like a relay channel and shows whether the channel stays up (ROK / RBAD / CBAD). Both send at the rate of an SEL-300 class relay (SEL-351 / 751 / 651R: 1 message per 1/4 cycle, 240 a second at 60 Hz, about 25 % of a 38400 line; SEL-311C manual Table H.2), not back to back: no DER relay fills the line. Both are our own formats, emulator-to-emulator only, NOT wire-compatible with SEL relays.",
+    "how": "TIMED (default): each Pi sends a 19-byte frame carrying eight bits, a frame number, its send time, the number and send time of the last frame it heard from the other end, and a CRC. A 19-byte frame cannot go 240 times a second at 38400, so the Timed format sends the SAME LINE LOAD as the relay (about 50 frames a second, 25 % of the line). Each side works out the round trip of every frame from that echo, with no clock sync (about 3,000 round-trip numbers a minute, so the 99th percentile is solid), and counts lost frames exactly from the frame numbers, out-of-order frames and CRC errors separately. The time limit is held against HALF the round trip: an estimate of the one-way time, labelled as such, because a true one-way time needs GPS time on both Pis (not built in). REAL MIRRORED BITS LOAD: each Pi has 8 transmit bits (TMB1-8) and 8 receive bits (RMB1-8) and sends all 8 bits (three copies of each, plus an ID) 240 times a second (200 at 50 Hz); a bad, late or missing message puts ROK to 0 at once, RBAD asserts when ROK stays 0 for a while, CBAD when ROK was 0 too much of a rolling window; one bit (TMB8) is an echo that gives a round trip every time it returns (few numbers a minute, but the nonstop load of a real channel). Every 2 s the starting Pi also flips TMB1. The live screen shows both ends and lets you flip bits, break the link or add delay, jitter, drops and bit errors. Runs 10 minutes.",
     "need": "The same serial setup as the DER trip test (USB-serial adapter or the Pi's serial pins on each Pi, null-modem cable or the radios' serial ports), with the same speed on both. The Pi you send to joins in for the length of the test and is set up as the mirror image (PROTO B, IDs swapped). Also works over UDP or TCP for IP-tunnelled radios. No second Pi? The Run screen has an internal self-test.",
     "pass_means": "Pass = 99 out of every 100 frames crossed in 60 ms or less (one way, estimated as half the round trip), no more than 0.1 % of frames were lost, ROK was 0 for no more than 0.1 % of the time, and RBAD never asserted. The result shows the round trip (median, 99th, 99.9th, slowest), frames lost, out of order and CRC errors, availability and the longest outage, and says which message format was used. With the REAL MIRRORED BITS LOAD format the 60 ms is held against the bit transfer time instead.",
-    "typical": "Proving that a serial-over-radio link (5G router, FirstNet, private LTE) carries a protection channel: continuous traffic, a one-way time inside 60 ms, and no false channel failures. Pick Real Mirrored Bits load when what matters is how the channel's ROK / RBAD / CBAD behave under the nonstop load of a real relay channel.",
+    "typical": "Proving that a serial-over-radio link (5G router, FirstNet, private LTE) carries a protection channel: continuous traffic, a one-way time inside 60 ms, and no false channel failures. Pick Real Mirrored Bits load when what matters is how the channel's ROK / RBAD / CBAD behave under the nonstop load of a real relay channel. The rate (Message rate in the channel settings) can be set to \"Normal: back to back\" for a stress test: 100 % of the line, which only matches two SEL-400 relays at TXMODE = N. For a specific relay model use the SEL-300 / SEL-400 presets.",
 }
 
 
 TRIP_INFO["DER transfer trip \u2014 Orbit radio (2 s budget)"] = {
     "what": "Two Pis act as the two protection relays of a DER transfer-trip scheme: one is the substation relay (SEL-351 / 751 / 651R class), the other the DER intertie relay (SEL-700GT class). The stream runs nonstop in both directions, like real Mirrored Bits, through the radio's serial port. It measures the round trip of every single frame, counts every lost or damaged frame, and checks whether the 200 ms round trip (about 100 ms each way) holds even for the slowest 1 frame in 1000. Our own frame format: NOT wire-compatible with SEL relays.",
-    "how": "Each Pi sends a 19-byte frame back to back: eight status bits, a frame number, the send time, the number and send time of the last frame it received from the other end, and a CRC (checksum). At 19200 baud one frame takes 9.9 ms, so about 100 frames a second in each direction. Each side returns what it last heard, so each side can work out the round trip with no clock sync (minus the time it held the frame). A frame with a bad CRC is thrown away and counted; gaps in the frame numbers give the exact number of lost frames. A bit only counts after two good frames in a row show the same value, and a bad or missing frame drops the channel (ROK) at once. The substation Pi flips the trip bit (TMB1) every 2 s and the DER Pi notes when it sees it. Every figure is kept as a running summary, so a run of days uses no more memory and about 1 MB of storage per day. Set the duration (24 h to start; run for days to catch the worst case).",
+    "how": "Each Pi sends a 19-byte frame nonstop: eight status bits, a frame number, the send time, the number and send time of the last frame it received from the other end, and a CRC (checksum). The frames carry the same line load as an SEL-300 class relay (240 messages a second at 60 Hz; SEL-311C manual Table H.2): at 19200 baud one frame every 19.8 ms, about 50 a second in each direction, half of the line (a quarter at 38400). Back to back (\"Normal\" rate in the channel settings) is a stress test that no DER relay matches. Each side returns what it last heard, so each side can work out the round trip with no clock sync (minus the time it held the frame). A frame with a bad CRC is thrown away and counted; gaps in the frame numbers give the exact number of lost frames. A bit only counts after two good frames in a row show the same value, and a bad or missing frame drops the channel (ROK) at once. The substation Pi flips the trip bit (TMB1) every 2 s and the DER Pi notes when it sees it. Every figure is kept as a running summary, so a run of days uses no more memory and about 1 MB of storage per day. Set the duration (24 h to start; run for days to catch the worst case).",
     "need": "A USB-serial adapter (or the Pi's serial pins) on each Pi, the serial cable of each Pi going into the Orbit radio's serial port. The speed must be set to match the radio's serial port (38400 recommended); this test is shipped at 19200 (9600 also works), so pick the radio's speed before you start; for a bench check use a null-modem cable between the Pis. Set each Orbit to send ONE message per packet: a short character timeout (about 2 character times, around 1 ms at 19200 baud) and a packet size equal to the frame (19 bytes), otherwise it may hold serial bytes back and add delay. The Pi does not change the Orbit; type what you set into \"Radio serial packetization\" so every result records it. The Pi you send to joins in for the length of the test (mirror image: PROTO B, IDs swapped). One-way times need GPS time on both Pis, which is not built in: until then one-way = round trip / 2, and says so.",
     "pass_means": "Pass = 99.9 out of every 100 frames came round in 200 ms or less (the 99.9th percentile), no more than 0.1 % of frames were lost, ROK was down for no more than 0.1 % of the time, and RBAD never asserted. The result also shows the median, 95th, 99th, 99.9th and slowest round trip, frames lost, CRC errors, number of outages and the longest one. A bench result over a cable is not the radio result.",
     "typical": "Showing that a radio link meets the transfer-trip budget (IEEE 1547 allows 2,000 ms in total; the link should use well under 100 ms of it), including the rare slow frame that a short test never sees."
 }
+
+
+# ---------------------------------------------------------------- SEL relay-model presets (docs/research/SEL-MIRRORED-BITS.md, traffic_tester/mbemu/relays.py)
+# The DER Mirrored Bits presets send at the rate of an SEL-300 class relay (1 message per 1/4 cycle = 240 a second at 60 Hz, about a quarter of a 38400
+# line), not back to back: no DER relay fills the line.  The Timed format cannot send its 19-byte frame 240 times a second at 38400, so it sends the
+# SAME LINE LOAD instead (timed_match "line").  "max" stays selectable as the stress case.
+SEL300_RATE = {"relay_model": "sel300", "rate_mode": "per_cycle", "per_cycle": 4, "line_hz": 60, "timed_match": "line"}
+
+_RELAY_COMMON_NEED = ("A USB-serial adapter (or the Pi's serial pins) on each Pi, joined by a null-modem cable for a bench test or through the radios' serial "
+                      "ports, the same speed on both ends (38400 like the relays). The Pi you send to joins in for the length of the test as the mirror image "
+                      "(PROTO B, IDs swapped). Both Pis need this version. The power-system frequency (60 or 50 Hz) is in the Mirrored Bits channel settings.")
+_RELAY_NOT_WIRE = ("Our own message format (4 characters, 8 bits sent three times, sender ID): it behaves like the relay on the channel, but it is "
+                   "emulator-to-emulator only, NOT wire-compatible with SEL relays (SEL does not publish the byte layout).")
+
+
+def _relay_info(key: str, what: str, rate_line: str, typical: str) -> dict:
+    from .mbemu.relays import RELAY_MODELS
+    r = RELAY_MODELS[key]
+    return {
+        "what": f"{what} Rate: {rate_line} Source: {r['source']}.",
+        "how": (f"Each Pi sends Mirrored Bits messages nonstop at the relay's rate, with the channel defaults SEL ships: {r['defaults_note']}. "
+                "The receiver checks every message (copies agree, sender ID [TXID/RXID], parity / framing / overrun). ROK [ROKA] comes back after 2 good "
+                "messages in a row and drops when no message came in 3 message times; while ROK is 0 each bit's fail state [RMBnFL] goes through the "
+                "pickup / dropout counts [RMBnPU / RMBnDO]; after 2 errors in a row an end sends an attention message (SEL re-sync), so a fault in one "
+                "direction takes both directions down. The starting Pi flips bit 1 every 2 s to time a bit change. The result shows the relay model, the "
+                "message rate and the share of the serial line used. The Timed format (in the settings) measures every frame's round trip at the SAME "
+                "line load. " + _RELAY_NOT_WIRE),
+        "need": _RELAY_COMMON_NEED,
+        "pass_means": "Pass = 99 out of every 100 bit changes crossed in 60 ms or less, ROK was 0 for no more than 0.1 % of the time, and RBAD never asserted.",
+        "typical": typical,
+    }
+
+
+RELAY_PRESETS = [
+    ("SEL-351 / 751 / 651R class (300 series) — 240 msg/s @60 Hz", "sel300",
+     "One message per 1/4 power-system cycle like an SEL-300 class relay: 240 a second at 60 Hz (200 at 50 Hz), about 25 % of a 38400 line.",
+     "Two Pis act like a pair of SEL-300 class relays talking Mirrored Bits over the link under test: SEL-351 / 351S / 311C, and the SEL-751 / 751A and "
+     "SEL-700GT / 700GT+ (DER intertie), whose manuals give the same 4 messages per cycle. The SEL-651R recloser control is assumed to be the same "
+     "(its manual was not available to check).",
+     "1 message per 1/4 cycle = 240 a second at 60 Hz (200 at 50 Hz), at SPEED 9600 to 57600 (1/2 cycle at 4800). A 4-character message is about "
+     "40 bits, so at 38400 the relay uses about 25 % of the line in each direction; the rest is idle time between messages (SEL: 'idle bits are "
+     "allowed between messages').",
+     "The realistic load for a DER transfer-trip or POTT channel between SEL-300 class relays over a serial radio, 5G router or FirstNet: this is "
+     "the rate the relay really sends, so a link that queues or delays here will do the same with the relays."),
+    ("SEL-400 series — normal (1 ms)", "sel400n",
+     "One message every 1.0 ms like an SEL-400 series relay with TXMODE = N: the 38400 line is full in each direction.",
+     "Two Pis act like a pair of SEL-400 series relays (SEL-421, SEL-411L, SEL-487B) with TXMODE = N, the fastest Mirrored Bits rate SEL documents.",
+     "1 message every 1.0 ms at 38400 (2 ms at 19200, 4 ms at 9600, 8 ms at 4800). Our 4-character message takes 1.04 ms at 38400 8N1, so the "
+     "line is 100 % busy in each direction: there is no idle time.",
+     "SEL-400 to SEL-400 channels on a dedicated fibre or a direct serial link. Over a radio or cellular link this is the stress case: it only matches "
+     "two SEL-400 relays left at TXMODE = N. Two SEL-400s talking to anything else must use TXMODE = P."),
+    ("SEL-400 series — paced TXMODE=P (3 ms)", "sel400p",
+     "One message every 3 ms like an SEL-400 series relay with TXMODE = P: about 333 a second, about 35 % of a 38400 line.",
+     "Two Pis act like a pair of SEL-400 series relays with TXMODE = P (paced), the mode an SEL-400 relay must use when the other end is not an "
+     "SEL-400 relay (an SEL-300 or SEL-700 class relay, or an SEL-2505 / 2506).",
+     "No faster than every 3 ms at 38400 and 19200 (4 ms at 9600, 8 ms at 4800): about 333 messages a second, about 35 % of a 38400 line in each "
+     "direction. SEL: paced mode exists because 'the SEL-487B can send messages quicker than the SEL-300 series relays and other SEL devices can "
+     "process these messages'. It is not a radio throttle.",
+     "A 400-series relay talking to a 300 / 700 class relay or an SEL-2505 / 2506 over a radio, 5G router or FirstNet."),
+]
+
+
+def relay_presets() -> List[dict]:
+    from .mbemu.relays import RELAY_MODELS
+    out = []
+    for name, key, desc, what, rate_line, typical in RELAY_PRESETS:
+        r = RELAY_MODELS[key]
+        TRIP_INFO.setdefault(name, _relay_info(key, what, rate_line, typical))
+        out.append(_preset(name, desc + " Real Mirrored Bits load with SEL's documented channel behaviour (Timed format selectable at the same line load). "
+                           "Pass = 99 % of bit changes within 60 ms, ROK down no more than 0.1 % of the time, no RBAD. Not wire-compatible with SEL relays.",
+                           transport="serial", serial={"baud": 38400}, mode="mirrored", frame="compact", interval_ms=50, duration_s=600,
+                           length_choices=[60, 600, 3600, 86400], threshold_ms=60, rule={"percentile": 99},
+                           mirrored={"codec": "sim", "trip_every_s": 2.0, "max_down_pct": 0.1, "limit_basis": "one_way_est",
+                                     "settings": {"realism": "sel", "relay_model": key, "timed_match": "line", **r["settings"],
+                                                  "role_names": {"A": f"{r['short']} relay (this end)", "B": f"{r['short']} relay (far end)"}}}))
+    return out
 
 
 def _trip_presets() -> List[dict]:
@@ -673,18 +749,20 @@ def _trip_presets() -> List[dict]:
                 threshold_ms=60, idle_gaps_s=idle, idle_repeats=3, rule={"percentile": 99}),
         _preset("DER trip — Mirrored Bits mode",
                 "A pair of SEL-2505-style Mirrored Bits emulators, one at each end: full messages nonstop, ROK / RBAD / CBAD, and the time for a bit change to cross. "
-                "Default format: Timed (numbered, time-stamped frames: round trip of every frame, lost / out-of-order / corrupted told apart). Pass = 99 % of frames within 60 ms one way (estimated as half the round trip), ROK down no more than 0.1 % of the time, no RBAD. "
-                "Pick 'Real Mirrored Bits load' in the settings for the nonstop SimCodec load of a relay channel. Our own formats: emulator-to-emulator only, not compatible with SEL relays.",
+                "Sends at the rate of an SEL-300 class relay (240 messages a second at 60 Hz, about 25 % of a 38400 line), not back to back. "
+                "Default format: Timed (numbered, time-stamped frames at the same line load: round trip of every frame, lost / out-of-order / corrupted told apart). Pass = 99 % of frames within 60 ms one way (estimated as half the round trip), ROK down no more than 0.1 % of the time, no RBAD. "
+                "Pick 'Real Mirrored Bits load' in the settings for the relay's own message stream. Our own formats: emulator-to-emulator only, not compatible with SEL relays.",
                 transport="serial", serial={"baud": 38400}, mode="mirrored", frame="compact", interval_ms=50, duration_s=600, length_choices=[60, 600, 3600, 86400],
-                threshold_ms=60, rule={"percentile": 99}, mirrored={"codec": "trip", "limit_basis": "one_way_est"}),
+                threshold_ms=60, rule={"percentile": 99}, mirrored={"codec": "trip", "limit_basis": "one_way_est", "settings": SEL300_RATE}),
         _preset("DER transfer trip \u2014 Orbit radio (2 s budget)",
-                "Substation relay (SEL-351/751/651R class) \u2192 DER relay (SEL-700GT class), nonstop frames both ways over the radio's serial port at 19200 baud (a 19-byte frame every 9.9 ms; set to match the radio's serial port, 38400 recommended): "
+                "Substation relay (SEL-351/751/651R class) \u2192 DER relay (SEL-700GT class), nonstop frames both ways over the radio's serial port at 19200 baud at an SEL-300 relay's line load (a 19-byte frame every 19.8 ms = 240 relay messages a second at 60 Hz; set the speed to match the radio's serial port, 38400 recommended): "
                 "round trip of every frame from the echo, lost frames, CRC errors, outages. Pass = 99.9 % of round trips within 200 ms. Run for days to catch the worst case. Our own frame format: not SEL wire-compatible.",
                 transport="serial", serial={"baud": 19200}, mode="mirrored", frame="compact", interval_ms=10, duration_s=24 * 3600, length_choices=[60, 600, 3600, 86400],
                 threshold_ms=200, timeout_ms=1000, rule={"percentile": 99.9, "max_loss_pct": 0.1},
                 mirrored={"codec": "trip", "limit_basis": "round_trip", "trip_every_s": 2.0, "max_down_pct": 0.1,
-                          "settings": {"rmb_pu": [2] * 8, "rmb_do": [2] * 8, "rtt_max_ms": 200.0,
+                          "settings": {**SEL300_RATE, "rmb_pu": [2] * 8, "rmb_do": [2] * 8, "rtt_max_ms": 200.0,
                                        "role_names": {"A": "Substation relay (SEL-351/751/651R class)", "B": "DER relay (SEL-700GT class)"}}}),
+        *relay_presets(),
         _preset("DER trip test (IP)",
                 "Same trip-signal timing over the radio's Ethernet port (UDP).",
                 transport="udp", frame="extended", interval_ms=50, duration_s=600, threshold_ms=60, length_choices=[60, 600, 3600, 86400],

@@ -7,13 +7,20 @@ from dataclasses import dataclass, field, asdict
 from typing import Callable, Deque, Dict, List, Optional, Tuple
 
 NS = 1_000_000_000
-REASONS = ("parity", "framing", "overrun", "consistency", "crc", "address", "timing")   # spec 3 / 8; "loopback" is counted next to them
+REASONS = ("parity", "framing", "overrun", "consistency", "crc", "address", "timing")   # spec 3 / 8; "loopback" and "resync" are counted next to them
+
+# Documented SEL behaviour (docs/research/SEL-MIRRORED-BITS.md).  Message period of an SEL-400 series relay with TXMODE = P (paced), by SPEED:
+# SEL-487B instruction manual 20090519, Table 4.18.  Other speeds: never faster than 3 ms ("no faster than every 3 ms", p. R.4.19).
+PACED_MS = {38400: 3.0, 19200: 3.0, 9600: 4.0, 4800: 8.0}
+PACED_MIN_MS = 3.0
+CBAD_PU_PCT_SEL = 2.0          # SEL-487B CBADPU default 20000 ppm = 2 % (Table 4.17)
+CBAD_PU_PCT_OLD = 10.0         # what this emulator used before the SEL alignment (kept for saved tests and the Timed codec)
 
 # Setting names are LABELS: SEL models call them differently, so the screen lets you rename them.  Keys never change.
 DEFAULT_LABELS = {
     "proto": "PROTO", "baud": "BAUD", "tx_id": "TX_ID", "rx_id": "RX_ID", "rbad_pu_s": "RBAD_PU", "cbad_pu_pct": "CBAD_PU",
     "cbad_window_s": "CBAD window", "rok_n": "ROK after N good", "k_timing": "K (timing)", "rtt_max_ms": "RTT_MAX",
-    "rtscts": "Hardware handshake", "stopbits": "Stop bits", "echo_bit": "Echo bit",
+    "rtscts": "Hardware handshake", "stopbits": "Stop bits", "echo_bit": "Echo bit", "rmb_fl": "RMBnFL", "rate_mode": "TXMODE", "relay_model": "Relay model",
 }
 
 
@@ -28,19 +35,29 @@ class Settings:
     rtscts: bool = False
     tx_id: int = 1
     rx_id: int = 2
-    rate_mode: str = "max"              # "max" = back to back at the baud rate, "per_cycle" = capped: messages per power-system cycle
+    rate_mode: str = "max"              # "max" = back to back at the baud rate (~ SEL-400 TXMODE=N), "paced" = SEL-400 TXMODE=P (>= 3 ms, Table 4.18),
+                                        # "per_cycle" = capped: messages per power-system cycle (4 = SEL-300 series, 1/4 cycle)
     line_hz: int = 60
     per_cycle: int = 4
+    relay_model: str = ""               # "" or a key of relays.RELAY_MODELS: which SEL relay this end acts like (shown in the results; the preset sets the rate)
+    timed_match: str = "rate"           # Timed codec only: "rate" = the same message period as rate_mode (older tests), "line" = the same LINE LOAD as the
+                                        # relay's message stream (a 19-byte timed frame cannot be sent 240 times a second at 38400, so it is sent less often)
     k_timing: float = 1.5               # a message later than K x the nominal interval is rejected (timing)
     late_floor_ms: float = 5.0          # ... but never tighter than this: a non-real-time Linux host cannot honour 1 ms
-    rok_n: int = 2                      # ASSUMPTION (spec 4): ROK re-asserts after N consecutive good messages
-    rbad_pu_s: float = 10.0
-    cbad_pu_pct: float = 10.0
+    rok_n: int = 2                      # ROK re-asserts after N consecutive good messages: SEL documents 2 (SEL-311C H.2, SEL-487B R.4.17)
+    rbad_pu_s: float = 10.0             # SEL-487B RBADPU default 10 s (SEL-311C: 60 s)
+    cbad_pu_pct: Optional[float] = None  # None = default: 2 % (SEL-487B CBADPU 20000 ppm) with SEL behaviour, 10 % for older tests / the Timed codec
     cbad_window_s: float = 60.0
     rmb_pu: List[int] = field(default_factory=lambda: [1] * 8)
     rmb_do: List[int] = field(default_factory=lambda: [1] * 8)
     rmb_default: List[int] = field(default_factory=lambda: [0] * 8)
     loopback_test: bool = False         # loopback test mode: our own TX comes back to our RX and is expected (LBOK)
+    # "sel" = documented SEL relay behaviour (Real Mirrored Bits load only): fail state fed through the PU/DO counts (RMBnFL, hold = P), ROK drops only when
+    # no message came in 3 message times (no single-late-message reject), attention / re-sync after 2 consecutive errors, IDs 1-4, CBAD 2 %.
+    # "legacy" = the rules before 2026-12 (saved tests are pinned to it, see store._pin_old_mb_realism).  The Timed codec always uses "legacy".
+    realism: str = "sel"
+    rmb_fl: str = "PPPPPPPP"            # SEL RMBnFL per bit, RMB1 first: 0, 1 or P (hold the last valid value).  SEL-487B default P (SEL-311C RXDFLT X = same)
+    resync: bool = True                 # SEL attention / re-sync handshake (SEL-311C H.3); only with realism "sel"
     echo: str = "auto"                  # "auto" (PROTO A = near, B = far) | "near" | "far" | "off"
     echo_bit: int = 8                   # 1..8, reserved for the round-trip echo
     rtt_max_ms: float = 40.0
@@ -50,6 +67,22 @@ class Settings:
     role_names: Dict[str, str] = field(default_factory=dict)      # optional display name of each end, by PROTO ("A": "Substation relay ...", "B": "DER relay ...")
 
     # ---- derived
+    @property
+    def sel(self) -> bool:
+        """Documented SEL behaviour on: realism 'sel' AND the Real Mirrored Bits load codec (the Timed codec is our measurement frame: unchanged)."""
+        return self.realism == "sel" and self.codec == "sim"
+
+    def cbad_pct(self) -> float:
+        if self.cbad_pu_pct is not None:
+            return float(self.cbad_pu_pct)
+        return CBAD_PU_PCT_SEL if self.sel else CBAD_PU_PCT_OLD
+
+    def fail_states(self) -> List[Optional[int]]:
+        """Per bit, what goes into the security counts while ROK=0: 0, 1, or None = hold (SEL 'P' / 'X').  Legacy: rmb_default, applied at once."""
+        if not self.sel:
+            return [1 if x else 0 for x in self.rmb_default]
+        return [None if c in "PpXx" else int(c) for c in self.rmb_fl]
+
     @property
     def echo_role(self) -> str:
         from .codec import get_codec
@@ -69,13 +102,28 @@ class Settings:
     def to_dict(self) -> dict:
         d = asdict(self)
         d["echo_role"] = self.echo_role
+        d["sel"] = self.sel
+        d["cbad_pct_effective"] = self.cbad_pct()
+        d["msg_rate"] = round(NS / max(1, self.nominal_ns()), 2)
+        d["line_util_pct"] = self.line_util_pct()
+        d["relay_label"] = self.relay_desc()
         return d
+
+    def relay_desc(self) -> str:
+        """The relay model this end acts like; says 'custom rate' when the rate was changed away from that model's rate."""
+        from .relays import relay
+        r = relay(self.relay_model)
+        if not r:
+            return ""
+        rs = r["settings"]
+        same = self.rate_mode == rs["rate_mode"] and (self.rate_mode != "per_cycle" or self.per_cycle == rs.get("per_cycle", 4))
+        return r["label"] if same else f"custom rate (started from {r['label']})"
 
     @classmethod
     def from_dict(cls, d: Optional[dict]) -> "Settings":
         base = cls()
         for k, v in (d or {}).items():
-            if hasattr(base, k) and k not in ("echo_role", "char_bits"):
+            if hasattr(base, k) and k not in ("echo_role", "char_bits", "sel", "cbad_pct_effective", "msg_rate", "line_util_pct", "relay_label"):
                 setattr(base, k, v)
         base.validate()
         return base
@@ -91,9 +139,18 @@ class Settings:
             raise ValueError("stop bits must be 1 or 2")
         if self.bytesize not in (7, 8):
             raise ValueError("data bits must be 7 or 8")
+        if isinstance(self.resync, str):                         # the form sends "true" / "false"
+            self.resync = self.resync.strip().lower() in ("1", "true", "yes", "on")
+        if self.realism not in ("sel", "legacy"):
+            raise ValueError("realism must be sel or legacy")
+        lo, hi = (1, 4) if self.sel else (0, 31)                 # SEL TXID / RXID range 1-4 (SEL-311C Table H.1, SEL-487B Table 4.17)
         for k in ("tx_id", "rx_id"):
-            if not 0 <= getattr(self, k) <= 31:
-                raise ValueError(f"{k} must be 0..31")
+            if not lo <= getattr(self, k) <= hi:
+                raise ValueError(f"{k.upper()} must be {lo}..{hi}" + (" (SEL range)" if self.sel else ""))
+        if not isinstance(self.rmb_fl, str) or len(self.rmb_fl) != 8 or any(c not in "01PpXx" for c in self.rmb_fl):
+            raise ValueError("RMBnFL needs 8 characters, each 0, 1 or P (hold the last value), RMB1 first")
+        if self.cbad_pu_pct is not None and not 0 <= float(self.cbad_pu_pct) <= 100:
+            raise ValueError("CBAD_PU must be 0..100 %")
         if self.tx_id == self.rx_id and not self.loopback_test:
             raise ValueError("TX_ID and RX_ID must be different: a message that carries our own TX_ID is how a loop-back is recognised (spec 3.3)")
         if not (1 <= self.rok_n <= 1000):
@@ -108,20 +165,57 @@ class Settings:
                 raise ValueError(f"{k} needs 8 values")
         if any(int(x) < 1 for x in self.rmb_pu + self.rmb_do):
             raise ValueError("PU / DO counts must be at least 1")
-        if self.rate_mode not in ("max", "per_cycle"):
-            raise ValueError("rate mode must be max or per_cycle")
+        if self.sel and any(int(x) > 8 for x in self.rmb_pu + self.rmb_do):
+            raise ValueError("RMBnPU / RMBnDO are 1..8 messages (SEL range)")
+        if self.rate_mode not in ("max", "paced", "per_cycle"):
+            raise ValueError("rate mode must be max, paced or per_cycle")
+        self.line_hz, self.per_cycle = int(self.line_hz), int(self.per_cycle)
         if self.line_hz not in (50, 60) or self.per_cycle < 1:
             raise ValueError("power-system frequency 50 or 60 Hz, at least 1 message per cycle")
+        from .relays import RELAY_MODELS
+        if self.relay_model and self.relay_model not in RELAY_MODELS:
+            raise ValueError("relay model must be one of " + ", ".join(RELAY_MODELS))
+        if self.timed_match not in ("rate", "line"):
+            raise ValueError("Timed rate must be 'rate' (same message period) or 'line' (same line load)")
+
+    def wire_ns(self) -> int:
+        """Time one message takes on the wire at this baud: the shortest possible interval (back to back = 100 % of the line)."""
+        from .codec import get_codec
+        return int(round(get_codec(self.codec).chars_per_msg * self.char_bits * NS / float(self.baud)))
+
+    def relay_period_ns(self) -> int:
+        """Message period of the relay the rate setting describes, for a relay-sized message (SimCodec, 4 characters)."""
+        from .codec import SimCodec
+        wire = int(round(SimCodec.chars_per_msg * self.char_bits * NS / float(self.baud)))
+        if self.rate_mode == "per_cycle":
+            return max(wire, int(NS / (self.line_hz * self.per_cycle)))
+        if self.rate_mode == "paced":
+            return max(wire, int(PACED_MS.get(int(self.baud), PACED_MIN_MS) * 1e6))
+        return wire
 
     def nominal_ns(self) -> int:
         """Interval between messages we send (and expect to receive: both ends are assumed to use the same rate)."""
-        from .codec import get_codec
-        wire = int(round(get_codec(self.codec).chars_per_msg * self.char_bits * NS / float(self.baud)))
+        from .codec import get_codec, SimCodec
+        wire = self.wire_ns()
+        if self.rate_mode == "max":
+            return wire
+        codec = get_codec(self.codec)
+        if codec.trip_frame and self.timed_match == "line":
+            # same bits per second as the relay's stream: the longer timed frame is sent proportionally less often
+            return max(wire, int(round(self.relay_period_ns() * codec.chars_per_msg / SimCodec.chars_per_msg)))
         if self.rate_mode == "per_cycle":
             return max(wire, int(NS / (self.line_hz * self.per_cycle)))
-        return wire
+        return max(wire, int(PACED_MS.get(int(self.baud), PACED_MIN_MS) * 1e6))
+
+    def line_util_pct(self) -> float:
+        """Share of the line (this baud, one direction) the planned message stream uses: wire time per message / message period."""
+        return round(100.0 * self.wire_ns() / max(1, self.nominal_ns()), 1)
 
     def late_limit_ns(self) -> int:
+        """A message gap longer than this drops ROK.  SEL: 'no message received in the time three messages have been sent' (SEL-311C H.2), never tighter
+        than the host floor.  Legacy: K x the nominal interval (and a single late message is rejected as 'timing')."""
+        if self.sel:
+            return max(3 * self.nominal_ns(), int(self.late_floor_ms * 1e6))
         return max(int(self.k_timing * self.nominal_ns()), int(self.late_floor_ms * 1e6))
 
 
@@ -135,9 +229,25 @@ class RxBits:
     """RMB1..8 with per-bit security counts (spec 5).  0->1 only after PU consecutive good messages showing 1, 1->0 only after DO showing 0.
     While ROK=0 every bit sits at its default and the counts restart; after recovery updates run through the counts again."""
 
-    def __init__(self, pu: List[int], do: List[int], default: List[int]):
+    def __init__(self, pu: List[int], do: List[int], default: List[int], fail: Optional[List[Optional[int]]] = None):
         self.pu, self.do, self.default = list(pu), list(do), [1 if x else 0 for x in default]
+        self.fail = fail                 # SEL: per-bit fail state fed THROUGH the counts while ROK=0 (None = hold).  None = legacy (jump to default)
+        if fail is not None:
+            self.default = [0 if f is None else f for f in fail]    # start-up value: no valid value received yet, so 'hold' starts at 0
         self.state = list(self.default)
+        self._cnt = [0] * 8
+
+    def feed_fail(self) -> List[int]:
+        """SEL: one message slot with ROK=0: the fail state goes into the pickup / dropout counts like received data (SEL-311C H.3, SEL-487B R.4.17)."""
+        if self.fail is None:
+            return []
+        bits = 0
+        for i in range(8):
+            v = self.state[i] if self.fail[i] is None else self.fail[i]
+            bits |= v << i
+        return self.update(bits)
+
+    def reset_counts(self) -> None:
         self._cnt = [0] * 8
 
     def to_defaults(self) -> List[int]:
@@ -176,7 +286,7 @@ class Channel:
         self.s, self.on_event = s, on_event
         self.nominal_ns = s.nominal_ns()
         self.late_ns = s.late_limit_ns()
-        self.lost_ns = max(3 * self.nominal_ns, 2 * self.late_ns)   # spec 4: at least 1 valid message per 3 messages' worth of time
+        self.lost_ns = self.late_ns if s.sel else max(3 * self.nominal_ns, 2 * self.late_ns)   # spec 4: at least 1 valid message per 3 messages' worth of time
         self.t0 = t0_ns
         self.rok = 0
         self.rbad = 0
@@ -193,7 +303,8 @@ class Channel:
         # counters
         self.rejects: Dict[str, int] = {r: 0 for r in REASONS}
         self.rejects["loopback"] = 0
-        self.rejects["missing"] = 0      # time ran out with no message at all (not a received message)
+        self.rejects["missing"] = 0      # time ran out with no message at all (not a received message) - SEL "Underrun"
+        self.rejects["resync"] = 0       # an attention (re-sync) message took the channel down - SEL "Re-Sync"
         self.msgs_good = 0
         self.msgs_rejected = 0
         self.rok_drops = 0               # ROK 1 -> 0
@@ -240,6 +351,16 @@ class Channel:
             self.on_event("lbok", t, {"value": 0})
         self.ok_run = 0
         return self._rok_down(t, reason)
+
+    def attention(self, t: int, drop: bool) -> bool:
+        """An attention (re-sync) message arrived: it is not data, so the good-message run restarts; `drop` = it takes ROK down (SEL-311C H.3).
+        Returns True when ROK just went 0."""
+        self.last_arrival = t
+        self.ok_run = 0
+        if not drop:
+            return False
+        self.rejects["resync"] += 1
+        return self._rok_down(t, "resync")
 
     def tick(self, t: int) -> None:
         """Time passing: missing messages, lost channel, RBAD, CBAD."""
@@ -326,11 +447,11 @@ class Channel:
 
     def _cbad_eval(self, t: int) -> None:
         pct = self.unavailability_pct(t)
-        if not self.cbad and pct > self.s.cbad_pu_pct:
+        if not self.cbad and pct > self.s.cbad_pct():
             self.cbad = 1
             self.cbad_events += 1
             self.on_event("cbad", t, {"value": 1, "pct": round(pct, 2)})
-        elif self.cbad and pct <= self.s.cbad_pu_pct:
+        elif self.cbad and pct <= self.s.cbad_pct():
             self.cbad = 0
             self.on_event("cbad", t, {"value": 0, "pct": round(pct, 2)})
 

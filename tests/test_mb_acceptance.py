@@ -84,7 +84,7 @@ def test_3b_loopback_own_tx_id_is_rejected_and_flagged():
             la.peer = la                                              # A's TX wired straight back to A's RX
         from traffic_tester.mbemu import Settings
         try:
-            e = run_loop(Settings.from_dict({"proto": "A", "tx_id": 1, "rx_id": 2, "baud": 9600, "trip_every_s": 0}), la, 1.5)
+            e = run_loop(Settings.from_dict({"realism": "legacy", "proto": "A", "tx_id": 1, "rx_id": 2, "baud": 9600, "trip_every_s": 0}), la, 1.5)
         finally:
             if sc:
                 sc.close()
@@ -96,7 +96,7 @@ def test_3c_loopback_test_mode_lbok():
     sc = Socat(loop=True)
     try:
         from traffic_tester.mbemu import Settings
-        e = run_loop(Settings.from_dict({"proto": "A", "tx_id": 1, "rx_id": 2, "baud": 9600, "trip_every_s": 0, "loopback_test": True, "echo": "off"}),
+        e = run_loop(Settings.from_dict({"realism": "legacy", "proto": "A", "tx_id": 1, "rx_id": 2, "baud": 9600, "trip_every_s": 0, "loopback_test": True, "echo": "off"}),
                      MBSerialLink(sc.a, 9600), 1.5)
     finally:
         sc.close()

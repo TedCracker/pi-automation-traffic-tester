@@ -29,10 +29,15 @@ TOP_CONTROLS = [
     C("tb-mark", "Mark", "Transport bar: drops a flag on the running test (for example antenna moved). Greyed out when nothing runs, and for a capture."),
     C("tb-stop", "STOP", "Not a separate button: while a run is going the START button below reads STOP (selector [data-testid=\"tb-start\"]). Click it, then confirm in the pop-up; the results so far are kept."),
     C("tb-start", "START", "Transport bar: THE start button for all three engines. On Home and on the Tests list it runs the loaded test (opens it on Tests and starts as soon as its checks pass); with a test open on Tests, or on the Generator or Sniffer screen, it starts what that screen shows. While a run is going it reads STOP (asks to confirm, the results so far are kept)."),
+    C("gpills", "", "Row of small status pills at the top of every screen: sender idle / running, the test port, whether the far end answers, and the run timer."),
+    C("gpill-state", "", "Pill: 'Sender idle', 'Sender running', 'Generator running' or 'Capturing'."),
+    C("gpill-port", "", "Pill: the port and protocol of the loaded or running test."),
+    C("gpill-peer", "", "Pill: whether the other Pi answers."),
+    C("gpill-timer", "", "Pill, only while something runs: elapsed time and the planned length."),
     C("transport", "", "The transport bar itself (READY / RUNNING / CAPTURING / DONE, the timer, Clear, Mark, START / STOP)."),
     C("top-signed-in", "Signed in", "In the footer, only when a web password is set on this Pi (it appears when a screen opens, so right after setting a password it shows from the next screen)."),
     C("top-sign-out", "Sign out", "In the footer next to 'Signed in' (only when a web password is set): signs this browser out of this Pi; the password stays set."),
-    C("top-switch-theme", "Switch theme", "Footer button (◐): toggles light / dark."),
+    C("top-switch-theme", "Dark theme", "Sun / moon switch at the top of every screen (right of the top bar; on a phone at the end of the status row just under it): toggles light / dark (the choice is remembered in this browser)."),
 ]
 
 
@@ -42,6 +47,8 @@ VIEWS: Dict[str, dict] = {
         purpose="Setup is ONLY the list of tests, in the order you chose: built-in tests and your own. Heading 'Tests', and at its right the button '＋ New test' (opens the New test page, see the screen 'Setup: the New test page'). One card per test: its name (tap the NAME to rename it in place), a Built-in / Mine tag, an 'Edited' tag when a built-in test was changed, a description, a summary line (link type, message interval, length, delay limit) and the buttons '▶ Run' (opens the New test page ready to start: the same page as ＋ New test, filled in with that test) and 'Edit' (the same page, to change the test and save it). TAPPING THE CARD opens an information sheet: What it tests / How it works / What you need / What 'pass' means / Typical use, written for a network engineer, with the buttons 'Run this test' and 'Edit' (and Close). The ⋮ menu of a card has Rename, Duplicate, Export, Move up, Move down, Reset to default (only on an edited built-in test) and, on phone-width screens, Hide this test (built-in tests) or Delete (your own tests); on wider screens Hide / Delete are clear buttons on the card instead. Built-in tests are never deleted: Hide takes one off the list (after a confirmation, with an Undo), and 'Show hidden tests (n)' at the bottom lists them with 'Show again' and 'Restore all hidden tests'. Delete (your own tests) asks to confirm and then offers Undo. Your edits to built-in tests are kept when the app is updated; 'Reset to default' puts a test back to the settings, name and description it shipped with. At the foot: '⤒ Import' and '⤓ Export all' (tests as .json files). There are no numbered steps any more: nothing is chosen on this page except which test to open.",
         controls=[
             C("tests-group-<k>", "", "A group heading in the list: DA · distribution automation, FAN · many apps, one link, Link basics, My tests (only groups that have tests are drawn)."),
+            C("tests-chips", "Show test group", "Row of filter buttons above the list."),
+            C("tests-chip-<k>", "", "One filter button (all, substation, serial, scada, fit, fan, da, link, mine): shows only that group; 'All' shows everything."),
             C("tag-loaded", "Loaded", "Small tag on the card of the test START will run (the loaded test)."),
             C("setup-create-custom-test", "＋ New test", "Top right of the list: opens the New test page for a brand-new test (heading 'New test'). Its own tests are added to the end of this list when you press '💾 Save' there."),
             C("setup-open-<test name>", "<test name>: open what this test checks and how it works", "The card itself (tap anywhere on it except its buttons): opens the information sheet of that test. Example: setup-open-quick-link-check."),
@@ -183,16 +190,21 @@ VIEWS: Dict[str, dict] = {
             C("nt-repeat", "🔁 Repeat…", "Opens the sheet 'Repeat this test on a schedule': every N hours for N days, or at fixed times of day (08:00, 12:00, 17:30, 22:00) on every day, weekdays or weekends, for N days. The schedule survives a reboot; slots that cannot start are counted as missed. Results then shows 'Scheduled repeats' with a combined summary."),
             C("setup-proto-this-end", "PROTO (this end)", "Mirrored Bits channel settings (fold): PROTO A or B of this end; the two ends must be opposite (the far Pi is set to the other letter)."),
             C("setup-tx-id", "TX_ID", "Mirrored Bits channel settings (fold): Sender ID in every message (0 to 31)."),
-            C("setup-rx-id", "RX_ID", "Mirrored Bits channel settings (fold): The ID this end accepts (0 to 31); must be the other end's TX_ID."),
-            C("setup-rok-after-n-good-messages-assumption", "ROK after N good messages", "Mirrored Bits channel settings (fold): ROK comes back after this many good messages in a row (an assumption: verify against a real device)."),
+            C("setup-rx-id", "RX_ID", "Mirrored Bits channel settings (fold): The ID this end accepts (1 to 4 with the SEL behaviour, 0 to 31 otherwise); must be the other end's TX_ID."),
+            C("setup-rok-after-n-good-messages", "ROK after N good messages", "Mirrored Bits channel settings (fold): ROK comes back after this many good messages in a row (SEL documents 2)."),
+            C("setup-mb-behaviour", "Behaviour", "Mirrored Bits channel settings (fold), Real Mirrored Bits load only: 'Like an SEL relay' (documented SEL rules: ROK drops after 3 silent message times, fail state through the PU/DO counts, attention / re-sync, IDs 1-4) or 'Older emulator rules' (tests saved before Dec 2026). Not wire-compatible with SEL relays either way."),
+            C("setup-mb-resync", "Attention / re-sync", "Mirrored Bits channel settings (fold): On (SEL) or Off. After 2 errors in a row an end sends attention instead of data until the other end answers."),
+            C("setup-rmbnfl", "RMB1–8 fail state [RMBnFL]", "Mirrored Bits channel settings (fold): 8 characters, RMB1 first: 0, 1 or P (hold). What each bit is fed while ROK=0, through the PU/DO counts."),
             C("setup-rbad-pu-s", "RBAD_PU (s)", "Mirrored Bits channel settings (fold): RBAD asserts when ROK has been 0 this long."),
             C("setup-cbad-pu", "CBAD_PU (%)", "Mirrored Bits channel settings (fold): CBAD asserts when ROK was 0 for more than this share of the window."),
             C("setup-cbad-window-s", "CBAD window (s)", "Mirrored Bits channel settings (fold): The rolling window for that percentage."),
             C("setup-k-timing", "K (timing)", "Mirrored Bits channel settings (fold): A message later than K times the nominal message time is rejected."),
             C("setup-timing-floor-ms", "Timing floor (ms)", "Mirrored Bits channel settings (fold): K times nominal is never tighter than this."),
-            C("setup-rate", "Rate", "Mirrored Bits channel settings (fold): 'Back to back at the baud rate' or 'Capped: messages per power-system cycle'."),
+            C("setup-relay-model", "Relay model", "Mirrored Bits channel settings (fold): which SEL relay this end acts like (SEL-351 / 751 / 651R class 300 series, SEL-400 TXMODE=N, SEL-400 TXMODE=P), shown in the results with the message rate and the share of the line used. The relay presets set it; change the rate and the result says 'custom rate'."),
+            C("setup-rate", "Rate", "Mirrored Bits channel settings (fold): 'Normal: back to back (stress: 100 % line, matches SEL-400 normal only)' (SEL-400 TXMODE=N), 'Paced' no faster than every 3 ms (SEL-400 TXMODE=P, about 35 % of a 38400 line), or 'Capped' messages per power-system cycle (4 = SEL-300 class: 240 a second at 60 Hz, about 25 % of a 38400 line). The DER Mirrored Bits presets use the SEL-300 rate."),
+            C("setup-timed-match", "Timed format rate", "Mirrored Bits channel settings (fold), Timed format only: 'Same message period' or 'Same line load as the relay' (the 19-byte timed frame is sent less often so the line carries the same load as the relay's messages; used by the DER and relay presets)."),
             C("setup-power-system", "Power system", "Mirrored Bits channel settings (fold): 50 Hz or 60 Hz (used by the cap)."),
-            C("setup-messages-per-cycle", "Messages per cycle", "Mirrored Bits channel settings (fold): With the cap: 4 to 8, like a relay."),
+            C("setup-messages-per-cycle", "Messages per cycle", "Mirrored Bits channel settings (fold): With the cap: 4 = SEL-300 class relay (1/4 cycle)."),
             C("setup-rts-cts-hardware-handshake", "RTS/CTS hardware handshake", "Mirrored Bits channel settings (fold): Serial only: checkbox."),
             C("setup-echo", "Echo", "Mirrored Bits channel settings (fold): Which end copies and which end flips the echo bit: Automatic, Near end, Far end or Off (all 8 bits are yours)."),
             C("setup-echo-bit-1-8", "Echo bit (1–8)", "Mirrored Bits channel settings (fold): The bit reserved for the echo (default 8)."),
@@ -257,6 +269,12 @@ VIEWS: Dict[str, dict] = {
     "home": dict(tab="home", title="Home (the instrument)", reach=[("click", "tab-home")],
         purpose="Home answers 'is the link ready?' at a glance. Panels: LINKS (one row per test port: state, link speed, address, and whether the other Pi answers); LOADED TEST (the test START will run, its application and target, a Change button to the Tests screen, and one Ready line: the other Pi answers, clocks agree, Wi-Fi power saving with a Fix button); LAST RESULTS (the newest three: verdict block, name, p99, loss; tap one to open it in Results); and on a wide screen THIS PI (name, software, clock, other Pis, scheduled repeats). While something runs, a red panel at the top says so with an Open link.",
         controls=[
+            C("home-theme", "", "Top of Home: the theme knob, two buttons Light and Dark (the same setting as the sun / moon switch in the top bar)."),
+            C("home-theme-light", "☀ Light", "Switches the whole app to the light theme."),
+            C("home-theme-dark", "☾ Dark", "Switches the whole app to the dark theme (the default)."),
+            C("home-library", "Test library", "Panel on Home: shortcut cards to the common utility tests."),
+            C("home-all", "All ›", "Link at the right of the Test library header: opens the Tests list."),
+            C("home-lib-<n>", "", "A card of the Test library: opens that test on the Tests screen (nothing starts until START)."),
             C("home-links", "Links", "Panel: one row per test port (data-testid home-port-<port>)."),
             C("home-port-<port>", "", "A row of the Links panel: lamp, port name, link state and whether the other Pi answers on it."),
             C("home-loaded", "Loaded test", "Panel: the test START runs (its name is [data-testid=home-loaded-name])."),
@@ -730,6 +748,7 @@ CONDITIONAL = {
     "ts-jitter-<n>", "ts-throughput-<n>", "ts-compare", "ts-cmp-<n>", "ts-report", "ts-job-edit", "ts-pdf", "ts-compare-btn", "ts-again", "ts-fill-s", "ts-tg-max_jitter_ms-<n>", "ts-tg-min_throughput_mbps-<n>",
     "nt-len-choices", "nt-len-<seconds>",
     "refresh-chip", "refresh-now", "refresh-auto",
+    "gpills", "gpill-state", "gpill-port", "gpill-peer", "gpill-timer", "home-lib-<n>",
     "tb-stop",
     "home-time-link", "home-wifi-fix", "home-find-pi", "home-result", "home-running", "home-open-live", "home-open-live-2", "home-port-<port>",
     "setup-reset-to-default--<test name>", "setup-hide-this-test--<test name>", "setup-hide--<test name>", "setup-show-hidden-tests", "setup-show-again", "setup-restore-all-hidden-tests",
@@ -740,7 +759,7 @@ CONDITIONAL = {
     "nt-far-<name of the other Pi>", "nt-far-<name of a second Pi>", "nt-far-host", "nt-sentence", "nt-far-port", "setup-port-on-*", "nt-type-ip", "setup-checks", "setup-check-row", "setup-check-link", "setup-pis-link", "setup-time-source-link", "nt-net-link", "nt-open-run",
     "setup-data-bits", "setup-parity", "setup-stop-bits", "setup-keep-the-session-alive-tcp-keepalive", "setup-keepalive-after-quiet-s", "setup-test-port", "setup-priority-dscp-0-63", "setup-also-time-each-direction-clocks-must-agree",
     "setup-destination-mac-multicast", "setup-vlan-tag-802-1q", "setup-vlan-id-0-priority-only", "setup-priority-0-7", "setup-group-first-direction", "setup-group-other-direction", "setup-udp-port", "setup-ttl", "setup-unicast-fallback-address-optional",
-    "setup-pass-bit-transfer-within-ms", "setup-flip-the-trip-bit-every-s", "setup-rok-may-be-0-of-the-time", "setup-give-up-on-a-bit-after-ms", "setup-message-pace-same-as-baud", "setup-mirrored-bits-channel-settings", "mb-advanced", "mb-selftest", "setup-proto-this-end", "setup-tx-id", "setup-rx-id", "setup-rok-after-n-good-messages-assumption", "setup-rbad-pu-s", "setup-cbad-pu", "setup-cbad-window-s", "setup-k-timing", "setup-timing-floor-ms", "setup-rate", "setup-power-system", "setup-messages-per-cycle", "setup-rts-cts-hardware-handshake", "setup-echo", "setup-echo-bit-1-8", "setup-rtt-max-ms", "setup-test-bit-1-8", "setup-rmb1-8-pu", "setup-rmb1-8-do", "setup-rmb1-8-default", "setup-fixed-latency-ms", "setup-jitter-ms", "setup-random-drop", "setup-burst-outage-ms", "setup-every-s", "setup-bit-errors",
+    "setup-pass-bit-transfer-within-ms", "setup-flip-the-trip-bit-every-s", "setup-rok-may-be-0-of-the-time", "setup-give-up-on-a-bit-after-ms", "setup-message-pace-same-as-baud", "setup-mirrored-bits-channel-settings", "mb-advanced", "mb-selftest", "setup-proto-this-end", "setup-tx-id", "setup-rx-id", "setup-mb-behaviour", "setup-mb-resync", "setup-rmbnfl", "setup-rok-after-n-good-messages", "setup-rbad-pu-s", "setup-cbad-pu", "setup-cbad-window-s", "setup-k-timing", "setup-timing-floor-ms", "setup-rate", "setup-power-system", "setup-messages-per-cycle", "setup-rts-cts-hardware-handshake", "setup-echo", "setup-echo-bit-1-8", "setup-rtt-max-ms", "setup-test-bit-1-8", "setup-rmb1-8-pu", "setup-rmb1-8-do", "setup-rmb1-8-default", "setup-fixed-latency-ms", "setup-jitter-ms", "setup-random-drop", "setup-burst-outage-ms", "setup-every-s", "setup-bit-errors",
     "setup-send-a-message-every-value", "setup-send-a-message-every-unit",
     "steps-blocked", "steps-top-auto", "steps-top-typed", "steps-top-mbps", "steps-min-clean", "steps-explain",
     "add-pi-error", "settings-remove-password", "settings-log-in", "settings-roll-back-to-previous-version", "top-signed-in", "top-sign-out",
@@ -900,7 +919,7 @@ RECIPES: List[dict] = [
          when="You want to know whether Mirrored Bits survives a link: each Pi is one end of a Mirrored Bits channel (8 transmit bits, 8 receive bits, ROK / RBAD / CBAD), sending a full message non-stop and checking every message it receives. The message format is our own, picked in the test settings: 'Timed (recommended)' (numbered, time-stamped frames: round trip of every frame, lost / out-of-order / corrupted told apart; pass judged on half the round trip, an estimate of the one-way time) or 'Real Mirrored Bits load' (SimCodec, nonstop like a relay channel: shows whether the channel stays up, ROK / RBAD / CBAD). Emulator-to-emulator only, not SEL wire-compatible. Serial, UDP or TCP; it is always one pair of Pis and always round trip ('Round trip, automatic'). The other Pi needs nothing started: it answers by itself, as the mirror image (PROTO B), for the length of the test. No second Pi? On the Run screen, 'Try Mirrored Bits (internal self-test)' runs two emulators inside this Pi.",
          steps=[
              goto("tests", "On the Pi that starts it"),
-             click("setup-run--der-trip-mirrored-bits-mode", "▶ Run", "The built-in test 'DER trip — Mirrored Bits mode' (serial, 38400 baud, our Mirrored Bits default). For UDP or TCP click '＋ New test' instead and choose 'Mirrored Bits · UDP' or 'Mirrored Bits · TCP' in row 2 (selectors nt-proto-udp-mb, nt-proto-tcp-mb); for another speed use the 'Speed' chips in row 1."),
+             click("setup-run--der-trip-mirrored-bits-mode", "▶ Run", "The built-in test 'DER trip — Mirrored Bits mode' (serial, 38400 baud, at the rate of an SEL-300 class relay: 240 messages a second at 60 Hz, about 25 % of the line). To act like a specific relay use the relay presets in the 'Serial / Mirrored Bits' group instead: 'SEL-351 / 751 / 651R class (300 series) — 240 msg/s @60 Hz', 'SEL-400 series — normal (1 ms)' (fills the line: stress case) or 'SEL-400 series — paced TXMODE=P (3 ms)'; they use the Real Mirrored Bits load with SEL's documented channel behaviour. For UDP or TCP click '＋ New test' instead and choose 'Mirrored Bits · UDP' or 'Mirrored Bits · TCP' in row 2 (selectors nt-proto-udp-mb, nt-proto-tcp-mb); for another speed use the 'Speed' chips in row 1."),
              click("nt-far-<name of the other Pi>", "<name of the other Pi>", "Row 3, under 'To': the other end (radio buttons). Leave it if it is already ticked. Serial: its serial port is found automatically (or pick it under 'Port on <name>', selector nt-far-port)."),
          ] + TRIP_COMMON_END + [
              see("The Run screen shows the live Mirrored Bits view: two end cards (each Pi's name and PROTO A / B) with 8 'Sends' squares you can tap to flip a bit on that Pi and 8 'Receives' squares, ROK / RBAD / CBAD / LBOK lamps, two lanes of message chips (rejected ones red with the reason, tap one to read it), a 'Break link' button and quick problems (+50 ms, ±10 ms jitter, 10 % drop, bit errors). Tabs below: Numbers, Charts (echo round trip, jitter, gap histogram), Event log (CSV download), Settings (counts, defaults, thresholds, impairment) and How it works. Bit 8 is the echo bit (reserved). Results add the 'Mirrored Bits channel' card: bit transfer time, echo round trip, ROK availability, longest outage, RBAD / CBAD events, rejected messages by reason and the inter-arrival histogram; the PDF has the same."),
@@ -1057,7 +1076,7 @@ RECIPES: List[dict] = [
              click("settings-set-password", "Set password", "You stay signed in on this browser; other browsers must enter it. 'Signed in' and 'Sign out' then appear next to the Pi's name in the top bar (from the next screen you open, or after a reload)."),
          ]),
     dict(id="switch-theme", title="Switch between light and dark",
-         when="Any time.", steps=[click("top-switch-theme", "Switch theme")]),
+         when="Any time.", steps=[click("top-switch-theme", "Dark theme")]),
 ]
 
 # which recipe runs which kind of test (build.py fails loudly for a preset whose transport/kind has no entry => the guide cannot go stale)
@@ -1067,7 +1086,8 @@ RECIPE_FOR_TRANSPORT = {
 }
 RECIPE_FOR_PRESET = {
     "Recloser / FLISR SCADA \u00b7 DNP3 poll and unsolicited": "run-testset", "FAN mix \u00b7 SCADA + NMS + camera": "run-testset", "FAN mix \u00b7 full (adds transfer trip and AMI)": "run-testset", "AMI backhaul": "run-testset",
-    "DER trip \u2014 Mirrored Bits mode": "run-mirrored-bits","Back-to-back baseline": "run-baseline", "Overnight soak": "run-soak"}   # exceptions to the transport rule
+    "DER trip \u2014 Mirrored Bits mode": "run-mirrored-bits", "SEL-351 / 751 / 651R class (300 series) \u2014 240 msg/s @60 Hz": "run-mirrored-bits",
+    "SEL-400 series \u2014 normal (1 ms)": "run-mirrored-bits", "SEL-400 series \u2014 paced TXMODE=P (3 ms)": "run-mirrored-bits","Back-to-back baseline": "run-baseline", "Overnight soak": "run-soak"}   # exceptions to the transport rule
 
 KIND_ABOUT = {
     "trip": "Trip test (Setup screen: ＋ New test, or ▶ Run on a test card): one Pi sends a small message at a steady interval, the Pi at the far end (or several far Pis, one link each) answers it (round trip), and the sending Pi measures the delay of every message. Or it times one direction only (one way), or each link runs both ways at the same time. Used for protection / Mirrored-Bits-style signals. Verdict = PASS when the chosen percentile of messages is within the delay limit and loss is within the allowed percentage.",

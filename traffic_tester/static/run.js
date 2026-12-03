@@ -4,6 +4,7 @@ import { renderMonitor } from './monitor.js';
 import { mountMB } from './mblive.js';
 import { barHtml, bindBar, setRefreshTarget } from './refresh.js';
 import { pullLive } from './state.js';
+import { pathInfo, mountEvents } from './goose.js';
 
 let off = null, go = () => { };
 // a Mirrored Bits test: known from the profile this page started it with, or (page opened mid-run, test started elsewhere) from the running test's own status
@@ -18,10 +19,15 @@ export function renderRun(root, nav) {
   // One live screen: verdict / progress, the key numbers, then the link diagram, delay chart and message bits (the former Monitor tab).
   root.innerHTML = `${barHtml()}<div id="runBanner"></div><div id="lampLine" data-testid="run-lamp"></div>
     <div class="card runhead"><div class="row sp"><div><b id="phaseTxt">Starting…</b><div class="muted" id="timeTxt"></div><div class="muted mono" id="portTxt" data-testid="run-serial-port"></div></div><div class="row" id="runActs"></div></div></div>
-    <div id="sinceSw"></div><div class="tiles t5" id="stats"></div>
+    <div id="gpathHost"></div><div id="sinceSw"></div><div class="tiles t5" id="stats"></div>
     <div id="monHost"></div>`;
   bindBar(root);
   renderMonitor($('#monHost'), { mirrored: isMb() });
+  // GOOSE layout: the link diagram becomes the path strip on top; the network-event chips sit right under the live trend
+  const link = $('#monHost .link'), events = '<div class="gevents" id="gevents" data-testid="g-events" aria-label="Network events"></div>';
+  if (link) { const card = link.closest('.card'); card.classList.add('gpath'); card.insertAdjacentHTML('beforeend', '<div class="ghops" id="ghops" data-testid="g-hops"></div>'); $('#gpathHost').appendChild(card); $('#monHost .card').insertAdjacentHTML('afterend', events); }
+  else $('#monHost').insertAdjacentHTML('beforebegin', events);
+  mountEvents($('#gevents'), isMb() ? 'mirrored' : 'trip');
   off = onLive(e => { if (['state', 'legstate', 'done', '_batch', 'mark', 'lamp'].includes(e.ev)) update(); });
   update();
   loadLegs().then(() => { if ($('#runBanner')) { update(); drawNames(); drawPorts(); } }).catch(() => { });      // who sends and who answers, by name (from the stored run rows)
@@ -125,7 +131,7 @@ export function update() {
   else if (!$('#stats').firstChild)      // before the first numbers arrive (up to a second): the five tiles are there already, so nothing jumps
     $('#stats').innerHTML = stat('Delay now', '–', `limit ${thr} ms`, '', 'rtt') + stat('Slowest 1 % (p99)', '–', 'last 2,000 messages', '', 'p99') + stat('Slowest ever', '–', 'since start', '', 'max') +
       stat('Lost', '–', 'waiting for the first message', '', 'loss') + stat('Over the limit', '–', `slower than ${thr} ms`, '', 'threshold');
-  sinceSwitch(); lampLine();
+  sinceSwitch(); lampLine(); pathInfo();
   
   const b = $('#runBanner');
   if (L.done) {

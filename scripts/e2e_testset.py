@@ -61,7 +61,13 @@ def main():
             fan = pg.locator("[data-testid=tests-group-fan] + .grid .pcard")
             names = [n.strip() for n in pg.locator("[data-testid=tests-group-fan] + .grid .pcard h3 .pname").all_inner_texts()]
             check(f"[{tag}] FAN group has the three FAN test sets", len(names) == 3 and FAN in names, names)
-            check(f"[{tag}] DA group holds the DER, GOOSE and recloser tests", pg.locator("[data-testid=tests-group-da] + .grid .pcard").count() >= 6, pg.locator("[data-testid=tests-group-da] + .grid .pcard").count())
+            for g, want in (("substation", ["GOOSE trip test - L2", "GOOSE trip test - L3 multicast"]), ("serial", ["DER trip test", "DER trip — Mirrored Bits mode", "DER transfer trip — Orbit radio (2 s budget)"]),
+                            ("scada", ["Recloser / FLISR SCADA · DNP3 poll and unsolicited"]), ("da", ["DER trip test (IP)"])):
+                got = [n.strip() for n in pg.locator(f"[data-testid=tests-group-{g}] + .grid .pcard h3 .pname").all_inner_texts()]
+                check(f"[{tag}] {g} group holds exactly its DER / GOOSE / recloser tests", sorted(got) == sorted(want), got)
+            pg.click("[data-testid=tests-chip-substation]")
+            check(f"[{tag}] the Substation chip shows only that group", pg.locator("#testGrid > h3.grp:visible").count() == 1 and pg.locator("#testGrid .pcard:visible").count() == 2)
+            pg.click("[data-testid=tests-chip-all]")
             check(f"[{tag}] test sets are not in the Generator's preset list", True)
             check(f"[{tag}] no horizontal page scroll (list)", pg.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"))
             shot(pg, f"list-{tag}")

@@ -82,6 +82,8 @@ class Store:
             if c not in cols:
                 self.db.execute(f"ALTER TABLE profiles ADD COLUMN {c} {ddl}")
         self._pin_old_mirrored_codec()
+        self._pin_old_mb_realism()
+        self._pin_old_mb_rate()
         rcols = {r["name"] for r in self.db.execute("PRAGMA table_info(runs)")}
         for c, ddl in (("group_id", "INTEGER"), ("leg", "TEXT")):        # tests with two directions at once: one run per direction, tied together by group_id
             if c not in rcols:
@@ -101,6 +103,51 @@ class Store:
             if isinstance(m, dict) and "codec" not in m:
                 d["mirrored"] = {**m, "codec": "sim"}
                 self.db.execute("UPDATE profiles SET json=? WHERE id=?", (json.dumps(d), r["id"]))
+
+    def _pin_old_mb_realism(self):
+        """2026-12 the Real Mirrored Bits load (SimCodec) learned SEL's documented behaviour (docs/research/SEL-MIRRORED-BITS.md): fail state through the
+        counts, ROK drop after 3 silent message times, attention / re-sync, CBAD 2 %.  Saved tests made before that keep the rules they were made with:
+        write realism "legacy" into them, ONCE (a marker in settings), so a test saved later with the new default is never pinned."""
+        if self.db.execute("SELECT 1 FROM settings WHERE key='mb_realism_pinned'").fetchone():
+            return
+        for r in self.db.execute("SELECT id, json FROM profiles WHERE builtin=0").fetchall():
+            try:
+                d = json.loads(r["json"])
+            except ValueError:
+                continue
+            m = d.get("mirrored") if isinstance(d, dict) else None
+            if not isinstance(m, dict) or m.get("codec", "sim") != "sim":
+                continue
+            st = m.get("settings") if isinstance(m.get("settings"), dict) else {}
+            if "realism" in st:
+                continue
+            d["mirrored"] = {**m, "settings": {**st, "realism": "legacy"}}
+            self.db.execute("UPDATE profiles SET json=? WHERE id=?", (json.dumps(d), r["id"]))
+        self.db.execute("INSERT INTO settings(key,value) VALUES('mb_realism_pinned', 'true') ON CONFLICT(key) DO NOTHING")
+
+    def _pin_old_mb_rate(self):
+        """2026-12 the built-in DER Mirrored Bits tests send at an SEL-300 relay's rate (240 messages a second at 60 Hz) instead of back to back.  Own tests
+        never changed (the channel default is still back to back); an EDITED built-in is stored as a difference from the default, so the new default would
+        reach it: write the old rate into its edit, ONCE (marker), so a test the user changed keeps the rate it was run with until it is edited again."""
+        if self.db.execute("SELECT 1 FROM settings WHERE key='mb_rate_pinned'").fetchone():
+            return
+        keys = ("der-trip-mirrored-bits-mode", "der-transfer-trip-orbit-radio-2-s-budget")
+        for r in self.db.execute("SELECT id, preset_key, override_json FROM profiles WHERE builtin=1 AND override_json IS NOT NULL").fetchall():
+            if r["preset_key"] not in keys:
+                continue
+            try:
+                ov = json.loads(r["override_json"])
+            except ValueError:
+                continue
+            if not isinstance(ov, dict) or not ov:
+                continue
+            m = ov.get("mirrored") if isinstance(ov.get("mirrored"), dict) else {}
+            st = m.get("settings") if isinstance(m.get("settings"), dict) else {}
+            if "rate_mode" in st:
+                continue
+            ov["mirrored"] = {**m, "settings": {**st, "rate_mode": "max", "relay_model": "", "timed_match": "rate"}}
+            self.db.execute("UPDATE profiles SET override_json=? WHERE id=?", (json.dumps(ov), r["id"]))
+        self.db.execute("INSERT INTO settings(key,value) VALUES('mb_rate_pinned', 'true') ON CONFLICT(key) DO NOTHING")
 
     def _next_position(self) -> float:
         r = self.db.execute("SELECT MAX(position) AS m FROM profiles").fetchone()

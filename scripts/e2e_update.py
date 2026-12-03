@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """E2E of software updates (see scripts/e2e-update.sh). Prints 'CHECK name | pass/FAIL | evidence'."""
-import json, os, shutil, subprocess, sys, tempfile, time, urllib.request, urllib.error, importlib.util, tarfile, io
+import fcntl, json, os, shutil, subprocess, sys, tempfile, time, urllib.request, urllib.error, importlib.util, tarfile, io
 from playwright.sync_api import sync_playwright
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -109,7 +109,14 @@ def tamper(src, dst):
 try:
     # repo copy: publish-update.sh commits there, never in the real repo
     sh(f"mkdir -p {REPO} {USB}; rsync -a --exclude venv --exclude '__pycache__' --exclude '*.log*' {ROOT}/ {REPO}/ && ln -s {ROOT}/venv {REPO}/venv")
+    # in a git worktree ".git" is only a pointer to the real repository: the copy would commit into it. Give the copy a history of its own.
+    if os.path.isfile(f"{REPO}/.git"):
+        os.remove(f"{REPO}/.git")
+        sh(f"git -C {REPO} init -q && git -C {REPO} add -A && git -C {REPO} -c user.name=e2e -c user.email=e2e@localhost commit -qm 'e2e copy'")
+    assert os.path.isdir(f"{REPO}/.git"), "the repo copy must own its history"
     sh(f"git init -q --bare -b stable {BARE}")
+    # publish-update.sh ends with the public-repository sync: hold that sync's lock for the whole run, so a test publish never starts it
+    sync_lock = open("/tmp/pi-public-sync.lock", "w"); fcntl.flock(sync_lock, fcntl.LOCK_EX)
     import re
     v0 = re.search(r'__version__\s*=\s*"([^"]+)"', open(f"{REPO}/traffic_tester/__init__.py").read()).group(1)
     vfirst = B.bump_version(v0, "patch")

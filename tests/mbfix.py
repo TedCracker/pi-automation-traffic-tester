@@ -70,7 +70,7 @@ def sleep(seconds):
 
 def run_pair(chan, duration, a=None, b=None, impair_a=None, impair_b=None, script=None, links=None):
     """Start B then A, run `script` [(t, fn(ea, eb))], wait for A to finish, stop B.  Returns (ea, eb).  All on the simulated clock (mbsim)."""
-    sa, sb = default_pair({"baud": chan.baud, "trip_every_s": 0, **(a or {})}, {"baud": chan.baud, **(b or {})})
+    sa, sb = default_pair({"realism": "legacy", "baud": chan.baud, "trip_every_s": 0, **(a or {})}, {"realism": "legacy", "baud": chan.baud, **(b or {})})   # these tests check the pre-SEL rules (still used by saved tests); SEL behaviour: test_mb_sel.py
     la, lb = links or chan.links()
     with mbsim.VClock() as clk:
         wa, wb = mbsim.wrap_pair(clk, la, lb)

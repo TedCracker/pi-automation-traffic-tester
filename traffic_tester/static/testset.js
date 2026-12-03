@@ -9,6 +9,7 @@ import { readyHtml } from './home.js';
 import { genConn, defaultEnds } from './generator.js';
 import { tsResultHtml } from './tsresult.js';
 import { linkDownHtml, outagesSoFar, outageText } from './avail.js';
+import { testsetDash, mountEvents } from './goose.js';
 
 export { isTestset };
 // is the run in front of us (running, or just finished and not cleared) a test set?
@@ -103,9 +104,10 @@ function draw(root) {
     Job.line($('#tsJob', root));
     paintReady(root);
   } else if (v === 'run') {
-    root.innerHTML = `<div class="tsp" data-testid="ts-page" data-state="run">${head}<div id="tsLive"></div>
+    root.innerHTML = `<div class="tsp" data-testid="ts-page" data-state="run">${head}<div id="gdash"></div><div class="gevents" id="gevents" data-testid="g-events" aria-label="Network events"></div><div id="tsLive"></div>
       <div id="lampLine" data-testid="run-lamp"></div><p class="muted tsnote">Switch an application off or on with its switch during the “all together” step. Stop to change anything else.</p></div>`;
     liveUpdate(root);
+    mountEvents($('#gevents', root), 'testset');
   } else {
     const d = S.live.done, sum = d.summary;
     root.innerHTML = `<div class="tsp" data-testid="ts-page" data-state="result">${d.status === 'failed' || !sum || !sum.verdict ? `<div class="banner fail"><div class="big">✕ COULD NOT RUN</div><div>${esc(d.error || 'The test failed.')}</div></div>
@@ -220,6 +222,7 @@ function liveUpdate(root) {
   const p = S.live.profile || T.p; if (!p) return;
   if (!$('#tsStrip', box)) box.innerHTML = '<div id="tsDown"></div><div id="tsStrip"></div><div id="tsTab"></div>';
   $('#tsStrip', box).innerHTML = stepStrip();
+  testsetDash(root, p, numbers(), [epName((p.gen.streams[0] || {}).src || T.from), epName((p.gen.streams[0] || {}).dst || T.to)]);
   $('#tsDown', box).innerHTML = linkDownHtml(S.gen.last, p.gen.streams);
   const html = appsHtml(p, 'run', numbers()), tab = $('#tsTab', box), body = $('#tsRows', tab);
   if (!body) { tab.innerHTML = html; return; }

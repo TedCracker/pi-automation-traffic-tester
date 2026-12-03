@@ -2,6 +2,22 @@
 
 One entry per version, newest first. The About page, "Check online" and the release notes are all built from this file.
 
+## 1.14.0 — 2026-12-02
+- **New look, in light and dark.** A switch at the top of every screen, and a Light / Dark knob at the top of Home. Dark is the default; a new browser set to light starts light. The choice is remembered in that browser. Printing and PDF reports stay light.
+- **Home has a test library**: one tap opens the common utility tests.
+- **Tests are grouped** (Substation IEC 61850, Serial / Mirrored Bits, SCADA / DNP3, Fitness, FAN, DA, Link basics) with filter buttons.
+- **Status pills** at the top of every screen: sender, test port, far end, run timer.
+- **Run screen**: a path strip, larger number tiles, a latency trend on test sets, and network-event buttons (live on Mirrored Bits runs).
+- **Sniffer**: GOOSE frames are decoded automatically, with a field guide beside the packet (a "Guide" tab on a phone).
+- **"Real Mirrored Bits load" now behaves like an SEL relay**, following what SEL documents in its manuals (SEL-311C, SEL-487B; sources in docs/research/SEL-MIRRORED-BITS.md): ROK comes back after 2 good messages and drops only when no message came in 3 message times; while ROK is 0 each bit's fail state (RMBnFL: 0, 1 or P = hold, default P) goes through the pickup / dropout counts; after 2 errors in a row an end sends an attention message until the other end answers (SEL re-sync), so a fault in one direction takes both directions down, as on a real relay pair; IDs 1–4; CBAD default 2 % (20000 ppm).
+- **New message rate "Paced" = SEL-400 TXMODE=P**: no faster than every 3 ms (about 333 a second at 38400). "Back to back" is SEL TXMODE=N. Paced is not a radio throttle: no SEL relay sends slower than this at 38400.
+- **The DER Mirrored Bits tests no longer fill the serial line.** "DER trip — Mirrored Bits mode" and "DER transfer trip — Orbit radio" now send at the rate of an SEL-300 class relay (SEL-351 / 751 / 700GT: 1 message per 1/4 cycle = 240 a second at 60 Hz, about 25 % of a 38400 line) instead of back to back (100 %), which no DER relay does. The Timed format sends the same line load (its 19-byte frame cannot go 240 times a second at 38400). "Back to back" stays selectable, labelled "stress: 100 % line, matches SEL-400 normal only". Edited copies of these two tests keep the rate they had; edit them to change it.
+- **New relay-model tests** in the Serial / Mirrored Bits group, each with an info panel citing the SEL manual: **"SEL-351 / 751 / 651R class (300 series) — 240 msg/s @60 Hz"**, **"SEL-400 series — normal (1 ms)"** and **"SEL-400 series — paced TXMODE=P (3 ms)"**. Each sets the relay's message rate and SEL's shipped channel defaults (RBADPU, CBADPU, fail state, PU/DO counts). 50 Hz: set "Power system" to 50 Hz in the channel settings (200 messages a second). Real Mirrored Bits load by default; Timed is selectable at the same line load.
+- **Results and the PDF say which relay the test acted like**, its message rate and the share of the serial line it used (planned and measured).
+- Settings show SEL's setting names in brackets ([TXID], [RBADPU], [CBADPU], [RMBnPU], [RMBnDO], [RMBnFL], [TXMODE]).
+- Your saved Real-load tests keep the older rules (Behaviour: "Older emulator rules"); pick "Like an SEL relay" to switch. The Timed format is unchanged.
+- Still our own message format: emulator-to-emulator only, **not compatible with SEL relays**. An older Pi on the other end still works but does not answer the re-sync.
+
 ## 1.13.0 — 2026-12-02
 - **New Tests group "Fitness for purpose".** One tap tells whether a network meets a number an automation or protection engineer asks for: IEC 61850-5 transfer-time classes TT1 to TT6, IEEE 1646 latency classes (protection, SCADA, monitoring), and a utility transfer-trip ask (60 ms one-way estimate, loss, availability). Every limit is an example you can edit; the values were written from memory, so check them against the current edition. One-way delay is estimated as half the round trip, so no clock sync is needed. It does not show compliance with any standard.
 - **Availability on every traffic test:** errored, severely errored and unavailable seconds (ITU-T G.826 style), availability %, the longest run of lost packets, and every outage with its length. Shown on the result, in Compare and in the PDF report. New optional limits: minimum availability and longest outage.

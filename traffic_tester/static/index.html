@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#16202a">
+<meta name="theme-color" content="#161b22">
+<script src="theme.js"></script>
 <meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Pi Tester"><meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
@@ -16,7 +17,8 @@
 <link rel="stylesheet" href="newtest.css">
 <link rel="stylesheet" href="compare.css">
 <link rel="stylesheet" href="instrument.css">
-<link rel="modulepreload" href="app.js"><link rel="modulepreload" href="ui.js"><link rel="modulepreload" href="state.js"><link rel="modulepreload" href="setup.js"><link rel="modulepreload" href="transport.js"><link rel="modulepreload" href="home.js"><link rel="modulepreload" href="config.js"><link rel="modulepreload" href="run.js"><link rel="modulepreload" href="monitor.js"><link rel="modulepreload" href="results.js"><link rel="modulepreload" href="generator.js"><link rel="modulepreload" href="sniffer.js"><link rel="modulepreload" href="aiguide.js"><link rel="modulepreload" href="update.js"><link rel="modulepreload" href="endpoints.js">
+<link rel="stylesheet" href="goose.css">
+<link rel="modulepreload" href="app.js"><link rel="modulepreload" href="goose.js"><link rel="modulepreload" href="ui.js"><link rel="modulepreload" href="state.js"><link rel="modulepreload" href="setup.js"><link rel="modulepreload" href="transport.js"><link rel="modulepreload" href="home.js"><link rel="modulepreload" href="config.js"><link rel="modulepreload" href="run.js"><link rel="modulepreload" href="monitor.js"><link rel="modulepreload" href="results.js"><link rel="modulepreload" href="generator.js"><link rel="modulepreload" href="sniffer.js"><link rel="modulepreload" href="aiguide.js"><link rel="modulepreload" href="update.js"><link rel="modulepreload" href="endpoints.js">
 </head>
 <body>
 <div id="shell">
@@ -30,6 +32,7 @@
     <div class="top-right">
       <small class="appver" id="appVer" data-testid="app-version" title="Installed version — tap for About and what's new"><!--APP_VERSION--></small>
       <span id="conn" class="dot off" title="Live connection to this Pi"></span>
+      <button type="button" id="themeBtn" class="themesw" role="switch" aria-checked="true" data-testid="top-switch-theme" title="Switch light / dark" aria-label="Dark theme"><span class="tsw" aria-hidden="true"><svg class="sun" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M19 5l-1.5 1.5M6.5 17.5L5 19"/></svg><svg class="moon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/></svg></span></button>
     </div>
   </div>
   <nav id="tabs" role="tablist" aria-label="Screens">
@@ -52,7 +55,7 @@
   <section id="aiContext" class="ai-ctx" aria-label="For AI assistants"><!--AI_CONTEXT--></section>
   <div id="main"></div>
 </main>
-<footer id="about" class="about">Pi Automation Traffic Tester · built for the Raspberry Pi 5 · <span id="hw"></span> · <span id="userBox" class="userbox" hidden><span data-testid="top-signed-in">Signed in</span><a href="#" id="signOut" data-testid="top-sign-out" title="Sign out of this Pi on this browser">Sign out</a></span> · <button id="themeBtn" data-testid="top-switch-theme" class="icon" title="Switch light / dark" aria-label="Switch theme">◐</button> · <a href="#about" data-testid="foot-about">About</a> · <a href="/ai-guide" data-testid="foot-ai-guide" aria-label="AI guide: instructions for AI assistants">AI guide</a></footer>
+<footer id="about" class="about">Pi Automation Traffic Tester · built for the Raspberry Pi 5 · <span id="hw"></span> · <span id="userBox" class="userbox" hidden><span data-testid="top-signed-in">Signed in</span><a href="#" id="signOut" data-testid="top-sign-out" title="Sign out of this Pi on this browser">Sign out</a></span> · <a href="#about" data-testid="foot-about">About</a> · <a href="/ai-guide" data-testid="foot-ai-guide" aria-label="AI guide: instructions for AI assistants">AI guide</a></footer>
 </div>
 <div id="toast" role="status" aria-live="polite"></div>
 <div id="modal" class="modal" hidden></div>

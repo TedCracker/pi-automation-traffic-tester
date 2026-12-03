@@ -23,3 +23,5 @@ jobs-serial/
 .claude/
 docs/dev/jobs/*.id
 docs/dev/jobs/run.done
+docs/dev/goose-adopt-shots/
+docs/research/sel-mb/

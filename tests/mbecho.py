@@ -61,7 +61,7 @@ def run_echo(delay_ms=150.0, loss=0.10, seconds=30.0, blackout_every_s=0.0, blac
     la = DelayLink(clk, delay_ms, loss, rng, bl if direction in ("both", "a2b") else [])     # la: what A sends
     lb = DelayLink(clk, delay_ms, loss, rng, bl if direction in ("both", "b2a") else [])
     la.peer, lb.peer = lb, la
-    sa, sb = default_pair({"baud": baud, "trip_every_s": 0, **(a or {})}, {"baud": baud, **(b or {})})
+    sa, sb = default_pair({"realism": "legacy", "baud": baud, "trip_every_s": 0, **(a or {})}, {"realism": "legacy", "baud": baud, **(b or {})})   # pre-SEL rules (saved tests); pass realism="sel" in a/b for the SEL rules
     ea = Emulator(sa, la, "A", mono=clk, real=lambda: clk.t, duration_s=seconds)
     eb = Emulator(sb, lb, "B", mono=clk, real=lambda: clk.t, duration_s=seconds)
     ea.begin(0)

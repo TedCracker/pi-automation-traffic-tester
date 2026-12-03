@@ -265,11 +265,11 @@ export function mountMB(root, opts = {}) {
   }
   function settingsHtml(d) {
     const { a, b } = ends(d), e = d.local, S = e.settings, im = e.impair || {}, nm = k => (S.labels && S.labels[k]) || { rok_n: 'ROK after N good', rbad_pu_s: 'RBAD_PU', cbad_pu_pct: 'CBAD_PU', cbad_window_s: 'CBAD window', k_timing: 'K (timing)', rtt_max_ms: 'RTT_MAX' }[k];
-    const num = (k, label, hint, extra = '') => `<label class="f"><span>${esc(label)}${k === 'rok_n' ? ' <span class="pill warn">ASSUMPTION</span>' : ''}</span><input type="number" step="any" data-set="${k}" value="${S[k]}" ${extra}><small class="muted">${hint}</small></label>`;
+    const num = (k, label, hint, extra = '') => `<label class="f"><span>${esc(label)}</span><input type="number" step="any" data-set="${k}" value="${S[k] ?? (k === 'cbad_pu_pct' ? S.cbad_pct_effective : '')}" ${extra}><small class="muted">${hint}</small></label>`;
     const bit = (k, i) => `<input type="number" min="${k === 'rmb_default' ? 0 : 1}" max="${k === 'rmb_default' ? 1 : 999}" data-bit="${k}:${i}" value="${S[k][i]}" aria-label="${k} bit ${i + 1}">`;
     const imp = (k, label, hint) => `<label class="f"><span>${label}</span><input type="number" step="any" min="0" data-imp="${k}" value="${im[k] || 0}"><small class="muted">${hint}</small></label>`;
     return `<div class="mbsets"><h3>Channel settings of ${esc(e.label || e.name)} <small class="muted">(this end; they apply at once)</small></h3><div class="grid g3">
-      ${num('rok_n', nm('rok_n'), 'ROK comes back after this many good messages in a row. Our assumption (default 2): check it against a real device.')}
+      ${num('rok_n', nm('rok_n'), 'ROK comes back after this many good messages in a row (SEL documents 2).')}
       ${num('rbad_pu_s', nm('rbad_pu_s') + ' (s)', 'RBAD asserts when ROK has been 0 this long.')}
       ${num('cbad_pu_pct', nm('cbad_pu_pct') + ' (%)', 'CBAD asserts when ROK=0 for more than this share of the window.')}
       ${num('cbad_window_s', nm('cbad_window_s') + ' (s)', 'The rolling window for CBAD.')}

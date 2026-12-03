@@ -2,6 +2,7 @@
 // The same workbench shows a live capture and a saved one (opened from the list below the setup, from Results, or right after Stop).
 import { $, $$, esc, api, toast, confirmBox, promptBox, tip, ms, num, dur, when, bindOnce } from './ui.js';
 import { S, onLive, resetLive } from './state.js';
+import { guideHtml } from './goose.js';
 
 let G = { profiles: [], selId: null, p: null, pre: null, checks: null, off: null, sel: null, runs: [], open: null };
 let W = null;                                                  // workbench state (null on the setup screen)
@@ -225,7 +226,7 @@ function fit() {                                                     // the pack
 }
 window.addEventListener('resize', () => W && fit());
 const effFilter = () => W.errsOnly ? (W.filter.trim() ? `(${W.filter}) and errors` : 'errors') : W.filter;
-const TABS = [['decode', 'Decode'], ['bytes', 'Bytes'], ['flows', 'Flows'], ['protocols', 'Protocols'], ['timing', 'Timing']];
+const TABS = [['decode', 'Decode'], ['bytes', 'Bytes'], ['flows', 'Flows'], ['protocols', 'Protocols'], ['timing', 'Timing'], ['guide', 'Guide']];
 
 function wbHtml(o) {
   return `<div class="wb" data-testid="sniff-wb" data-src="${esc(o.src)}">
@@ -244,6 +245,7 @@ function wbHtml(o) {
       <section class="panel dec" data-p="decode"><header><span id="decT">Decode</span></header><div class="pbody" id="decBody" data-testid="sniff-decode"><p class="muted">Tap a packet to decode it.</p></div></section>
       <section class="panel byt" data-p="bytes"><header><span>Bytes</span><small id="bytNote"></small></header><div class="pbody" id="bytBody" data-testid="sniff-bytes"></div></section>
       <section class="panel flw" data-p="flows"><header><span class="ptabs" id="ptabs"></span></header><div class="pbody" id="flwBody" data-testid="sniff-flows"></div></section>
+      <section class="panel gguide" data-p="guide" data-testid="sniff-guide"><header><span>Field guide</span></header><div class="pbody" id="guideBody">${guideHtml(null)}</div></section>
       <nav class="wbtabs" id="wbTabs" aria-label="Packet details">${TABS.map(([k, l]) => `<button type="button" data-act="wbtab" data-tab="${k}" ${k === 'decode' ? 'aria-selected="true"' : ''}>${l}</button>`).join('')}</nav>
     </div>
   </div></div>`;
@@ -284,6 +286,7 @@ async function pull(reset = false) {
     if (W !== w || w.gen !== gen) return;
     w.total = v.total; w.shown = v.shown; w.errors = v.errors; w.seen = v.seen; w.sampling = v.sampling; w.serial = v.mode === 'serial'; w.retry = 0;
     if (v.rows.length) { w.after = v.rows[v.rows.length - 1].n; w.rows.push(...v.rows); appendRows(v.rows); }
+    if (w.sel == null && matchMedia('(min-width:821px)').matches) { const g = w.rows.find(x => /GOOSE/.test(x.proto)); if (g) select(g.n, true); }
     w.more = !w.live && v.rows.length >= 400;
     $('#pkEmpty') && (($('#pkEmpty').textContent = w.shown || w.total === 0 ? (w.live ? 'Waiting for packets…' : 'This capture has no packets.') : 'No packet matches the display filter.'), ($('#pkEmpty').hidden = !!w.rows.length));
     wbCounts(); if (w.tick === 0 || !w.live) pullSide();
@@ -327,8 +330,8 @@ function wbCounts() {
 }
 
 // ---- side panes
-async function select(n) {
-  W.sel = n; W.follow = false; paintFollow(); $('#wbSide').dataset.open = '1'; fit();
+async function select(n, auto = false) {
+  W.sel = n; if (!auto) { W.follow = false; paintFollow(); $('#wbSide').dataset.open = '1'; } fit();
   $$('#pkList .pr.sel').forEach(x => x.classList.remove('sel')); const row = $(`#pkList .pr[data-n="${n}"]`); if (row) row.classList.add('sel');
   if (matchMedia('(max-width:820px)').matches && W.tab !== 'bytes') setTab('decode');
   try { W.detail = await api(`/sniff/packet/${n}?src=${encodeURIComponent(W.src)}`); W.hl = null; paintDetail(); }
@@ -347,9 +350,10 @@ function paintDetail() {
   const d = W.detail; if (!d) return; $('#decT').textContent = `Decode · packet ${d.n}`;
   const ls = d.layers || [], last = ls.length - 1;
   const val = v => Array.isArray(v) ? v.map(x => esc(String(x))).join('<br>') : esc(String(v));
+  const goose = ls.some(l => /GOOSE/.test(l.name)); $('#guideBody').innerHTML = guideHtml(d);
   $('#decBody').innerHTML = `<div class="tree">${ls.map((l, i) => {
     const rows = Object.entries(l.fields || {}).filter(([k]) => k !== 'Summary');
-    return `<details class="lay" ${i === last || ls.length === 1 ? 'open' : ''} data-i="${i}"><summary data-act="layer" data-i="${i}"><b>${esc(l.name)}</b>${laySum(l) ? ' · <span>' + laySum(l) + '</span>' : ''}</summary>
+    return `<details class="lay" ${(goose && /GOOSE|VLAN|^Frame/.test(l.name)) || i === last || ls.length === 1 ? 'open' : ''} data-i="${i}"><summary data-act="layer" data-i="${i}"><b>${esc(l.name)}</b>${laySum(l) ? ' · <span>' + laySum(l) + '</span>' : ''}</summary>
       <div class="lf">${rows.map(([k, v]) => `<div class="lr"><span class="lk">${esc(k)}</span><span class="lv">${val(v)}</span></div>`).join('')}</div></details>`;
   }).join('')}</div>`;
   if (ls[last] && ls[last].range) W.hl = ls[last].range; paintBytes();

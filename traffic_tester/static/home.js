@@ -5,6 +5,7 @@ import { S, isTestset } from './state.js';
 import { loadedProfile, setLoaded, pillarOfRun, runName, isRunning } from './transport.js';
 import { loadPeers, EP } from './endpoints.js';
 import { wifiCheck, turnOff } from './wifi.js';
+import { libraryHtml, bindLibrary } from './goose.js';
 
 const kindWord = p => p.mode === 'mirrored' ? 'Mirrored Bits' : ({ serial: 'Serial', udp: 'UDP', tcp: 'TCP', goose_l2: 'GOOSE L2', goose_l3: 'GOOSE L3' })[p.transport] || p.transport;
 const speed = p => p.speed_mbps ? (p.speed_mbps >= 1000 ? p.speed_mbps / 1000 + 'G' : p.speed_mbps + 'M') : '';
@@ -76,6 +77,8 @@ function thisPiHtml(peers) {
     ${row('Other Pis', peers.length ? esc(peers.map(p => p.name + (p.reachable ? ' ✓' : ' ✗')).join(', ')) : 'none yet')}${row('Scheduled', '<span id="homeSched">…</span>')}</div></section>`;
 }
 
+const themeKnob = `<div class="themeknob" data-testid="home-theme" role="group" aria-label="Theme"><span>Theme</span><div class="tkseg"><button type="button" data-theme-set="light" data-testid="home-theme-light">☀ Light</button><button type="button" data-theme-set="dark" data-testid="home-theme-dark">☾ Dark</button></div></div>`;
+
 let stop = 0;
 export async function renderHome(root, nav) {
   const my = ++stop;
@@ -88,7 +91,9 @@ export async function renderHome(root, nav) {
   const target = lp && peers.find(p => p.reachable);
   const wifi = target && target.host && lp && lp.transport !== 'serial' ? await wifiCheck(target.host) : null;
   if (my !== stop) return;
-  root.innerHTML = `<div class="home">${live}<div class="homecols"><div class="hc1">${linksHtml(portsR.ports || [], peers)}${loadedHtml(lp, readyHtml(peers, wifi))}</div><div class="hc2">${resultsHtml((runs || []).slice(0, 3))}${thisPiHtml(peers)}</div></div></div>`;
+  root.innerHTML = `<div class="home">${themeKnob}${live}<div class="ghome">${libraryHtml(profiles)}<div class="homecols"><div class="hc1">${linksHtml(portsR.ports || [], peers)}${loadedHtml(lp, readyHtml(peers, wifi))}</div><div class="hc2">${resultsHtml((runs || []).slice(0, 3))}${thisPiHtml(peers)}</div></div></div></div>`;
+  bindLibrary(root, nav);
+  window.ttTheme.sync();
   $$('[data-run]', root).forEach(tr => tr.onclick = tr.onkeydown = ev => { if (ev.type === 'keydown' && ev.key !== 'Enter') return; S.openRun = +tr.dataset.run; nav('results'); });
   $$('[data-wifi-off]', root).forEach(b => b.onclick = async () => { b.disabled = true; await turnOff(b.dataset.wifiOff); renderHome(root, nav); });
   api('/repeats').then(r => { const e = $('#homeSched'); if (e) e.textContent = r && r.length ? `${r.length} repeat${r.length > 1 ? 's' : ''}` : 'none'; }).catch(() => { const e = $('#homeSched'); if (e) e.textContent = 'none'; });

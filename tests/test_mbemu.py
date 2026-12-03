@@ -1,5 +1,6 @@
 """Mirrored Bits emulator: codec, every receive rejection path, ROK / lost channel / RBAD / CBAD timing, PU/DO counts, defaults, PROTO warning,
-impairment injector, contact I/O.  Time is injected (an integer clock), so every transition is checked at its exact moment."""
+impairment injector, contact I/O.  Time is injected (an integer clock), so every transition is checked at its exact moment.
+These tests check the pre-SEL rules (realism "legacy", what saved tests keep); the SEL relay behaviour is in test_mb_sel.py."""
 import random
 
 import pytest
@@ -49,7 +50,7 @@ def make(**kw):
     kw.setdefault("baud", 9600)
     kw.setdefault("trip_every_s", 0)
     kw.setdefault("echo", "off")
-    s = Settings.from_dict({"proto": "A", "tx_id": 1, "rx_id": 2, **{k: v for k, v in kw.items() if k not in ("_mode", "_lag")}})
+    s = Settings.from_dict({"realism": "legacy", "proto": "A", "tx_id": 1, "rx_id": 2, **{k: v for k, v in kw.items() if k not in ("_mode", "_lag")}})
     clk, link = Clock(), FakeLink(kw.get("_mode", "plain"))
     e = Emulator(s, link, "t", mono=clk, real=lambda: clk.t)
     e.begin(0)
@@ -299,7 +300,7 @@ def _up_channel(s, t_first=0):
 
 
 def test_cbad_asserts_when_unavailability_in_the_rolling_window_exceeds_the_limit():
-    s = Settings.from_dict({"cbad_window_s": 10, "cbad_pu_pct": 20, "baud": 9600})
+    s = Settings.from_dict({"realism": "legacy", "cbad_window_s": 10, "cbad_pu_pct": 20, "baud": 9600})
     ch, events = _up_channel(s)
     t_down = 20 * S1                                             # the window (10 s) is full of good time before the outage
     ch.good(t_down - NOM)
@@ -323,7 +324,7 @@ def test_cbad_asserts_when_unavailability_in_the_rolling_window_exceeds_the_limi
 
 
 def test_cbad_percentage_is_exact_over_the_window():
-    s = Settings.from_dict({"cbad_window_s": 100, "cbad_pu_pct": 50, "baud": 9600})
+    s = Settings.from_dict({"realism": "legacy", "cbad_window_s": 100, "cbad_pu_pct": 50, "baud": 9600})
     ch, _ = _up_channel(s)
     ch.good(10 * S1 - NOM)
     ch.bad(10 * S1, "address")
@@ -335,7 +336,7 @@ def test_cbad_percentage_is_exact_over_the_window():
 
 
 def test_never_up_means_no_cbad_but_rbad():
-    s = Settings.from_dict({"rbad_pu_s": 1, "baud": 9600})
+    s = Settings.from_dict({"realism": "legacy", "rbad_pu_s": 1, "baud": 9600})
     ch = Channel(s, 0)
     ch.tick(2 * S1)
     assert ch.rok == 0 and ch.cbad == 0 and ch.rbad == 1
@@ -389,19 +390,19 @@ def test_proto_mismatch_is_warned_and_far_settings_are_the_mirror_image():
 
 def test_settings_validation_and_labels_and_rates():
     with pytest.raises(ValueError):
-        Settings.from_dict({"proto": "C"})
+        Settings.from_dict({"realism": "legacy", "proto": "C"})
     with pytest.raises(ValueError):
-        Settings.from_dict({"rmb_pu": [0] * 8})
+        Settings.from_dict({"realism": "legacy", "rmb_pu": [0] * 8})
     with pytest.raises(ValueError):
-        Settings.from_dict({"k_timing": 0.5})
-    s = Settings.from_dict({"baud": 38400, "labels": {"proto": "MODE"}})
+        Settings.from_dict({"realism": "legacy", "k_timing": 0.5})
+    s = Settings.from_dict({"realism": "legacy", "baud": 38400, "labels": {"proto": "MODE"}})
     assert s.label("proto") == "MODE" and s.label("tx_id") == "TX_ID"
     assert abs(s.nominal_ns() - 1_041_667) < 2                    # ~1 ms per message at 38.4 kbit/s (spec 2)
-    assert abs(Settings.from_dict({"baud": 9600}).nominal_ns() - 4_166_667) < 2     # ~4 ms at 9600
-    capped = Settings.from_dict({"baud": 38400, "rate_mode": "per_cycle", "line_hz": 60, "per_cycle": 4})
+    assert abs(Settings.from_dict({"realism": "legacy", "baud": 9600}).nominal_ns() - 4_166_667) < 2     # ~4 ms at 9600
+    capped = Settings.from_dict({"realism": "legacy", "baud": 38400, "rate_mode": "per_cycle", "line_hz": 60, "per_cycle": 4})
     assert abs(capped.nominal_ns() - 4_166_667) < 2               # 4 messages per 60 Hz cycle
-    assert Settings.from_dict({"baud": 9600, "stopbits": 2, "parity": "E"}).nominal_ns() == int(round(4 * 12 * 1e9 / 9600))   # extra stop bit + parity: 12-bit characters
-    assert Settings.from_dict({"baud": 9600}).late_limit_ns() == max(int(1.5 * 4_166_667), 5 * MS)
+    assert Settings.from_dict({"realism": "legacy", "baud": 9600, "stopbits": 2, "parity": "E"}).nominal_ns() == int(round(4 * 12 * 1e9 / 9600))   # extra stop bit + parity: 12-bit characters
+    assert Settings.from_dict({"realism": "legacy", "baud": 9600}).late_limit_ns() == max(int(1.5 * 4_166_667), 5 * MS)
 
 
 # ------------------------------------------------------------------ impairment injector
