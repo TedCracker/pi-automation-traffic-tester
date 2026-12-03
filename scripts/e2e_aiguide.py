@@ -372,7 +372,7 @@ try:
         bad += failures(run_steps(page, [start_line(r2)]))
         page.wait_for_timeout(1500)
         runb = page.locator(".banner").first.inner_text() if page.locator(".banner").count() else ""
-        check("RECIPE 'Run a test from this Pi to another (round trip)' followed on pi1 from the guide only (＋ New test, Automatic, UDP, tick pi2, ▶ Start) -> the Run screen shows RUNNING", not bad and "RUNNING" in runb and "round trip" in sentence, f"steps={len(r2)} failures={bad[:2]} banner={runb[:40]!r} sentence={sentence!r}")
+        check("RECIPE 'Run a test from this Pi to another (round trip)' followed on pi1 from the guide only (＋ New test, Automatic, UDP, tick pi2, ▶ Run test) -> the Run screen shows RUNNING", not bad and "RUNNING" in runb and "judged on the RTT" in sentence, f"steps={len(r2)} failures={bad[:2]} banner={runb[:40]!r} sentence={sentence!r}")
         ai_live = http(P1, "GET", "/api/ai-context")[1]["live"]
         check("   ...the guide's live state says a test is RUNNING while it runs", "RUNNING" in ai_live and "pi1" in ai_live, ai_live)
         page.screenshot(path=os.path.join(SHOTS, "ai-guide-screen-with-context-run.png"))

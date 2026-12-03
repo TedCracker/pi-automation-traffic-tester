@@ -180,7 +180,7 @@ def detect_bundling(gaps: Optional[dict], rtts_ms: Optional[List[float]] = None,
     st = rtt_step(rtts_ms or [])
     if st:
         out["step_ms"] = st["step_ms"]
-        out["reasons"].append(f"the round trips sit at steps of about {st['step_ms']:g} ms ({st['peaks']} steps)")
+        out["reasons"].append(f"the round-trip times (RTT) sit at steps of about {st['step_ms']:g} ms ({st['peaks']} steps)")
     out["suspected"] = bool(out["reasons"])
     out["message"] = (("The radio seems to be bundling messages — check its character timeout (and, on a USB-serial adapter, its latency timer). " + "; ".join(out["reasons"]).capitalize() + ".")
                       if out["suspected"] else "No sign of the radio bundling messages: frames arrived one at a time.")

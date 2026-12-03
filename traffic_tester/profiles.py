@@ -104,8 +104,8 @@ class Goose(BaseModel):
 
 
 DIRECTIONS = ("round_trip", "forward", "reverse", "both")
-DIRECTION_NAMES = {"round_trip": "Round trip (the far end reflects each message back)", "forward": "One way: from \u2192 to",
-                   "reverse": "One way: to \u2192 from", "both": "Both ways at once"}
+DIRECTION_NAMES = {"round_trip": "Round trip (RTT: the far end reflects each message back)", "forward": "One-way delay: from \u2192 to",
+                   "reverse": "One-way delay: to \u2192 from", "both": "Both ways at once"}
 
 
 class Endpoint(BaseModel):
@@ -206,7 +206,7 @@ class GenRate(BaseModel):
     @model_validator(mode="after")
     def _one(self):
         if (self.pps is None) == (self.mbps is None):
-            raise ValueError("give a rate as pps OR mbps")
+            raise ValueError("give a rate as packets/s (pps) OR Mbit/s (mbps)")
         return self
 
 
@@ -483,7 +483,7 @@ class Profile(BaseModel):
     @classmethod
     def _gaps(cls, v):
         if len(v) > IDLE_GAPS_MAX_COUNT or any(g <= 0 or g > IDLE_GAP_MAX_S for g in v):
-            raise ValueError(f"idle gaps must be 1-{IDLE_GAPS_MAX_COUNT} values between 0 and {IDLE_GAP_MAX_S} s")
+            raise ValueError(f"idle gaps (seconds of silence before a quiet-period check) must be 1-{IDLE_GAPS_MAX_COUNT} values between 0 and {IDLE_GAP_MAX_S} s")
         return v
 
     @field_validator("impairment")
@@ -503,7 +503,7 @@ class Profile(BaseModel):
             self.transport = "sniffer"
             return self
         if self.timeout_ms <= self.threshold_ms:
-            raise ValueError("timeout_ms must be larger than threshold_ms")
+            raise ValueError("timeout_ms must be larger than threshold_ms: the timeout (how long to wait for the echo before a message counts as lost) must exceed the pass limit")
         if self.direction == "both" and self.transport in ("serial", "goose_l2", "goose_l3"):
             raise ValueError("A serial port or GOOSE interface cannot send and reflect at the same time: use Round trip or One way.")
         if self.direction in ("forward", "reverse"):
@@ -590,35 +590,35 @@ TRIP_INFO = {
   "what": "How quickly a small “trip” message gets across a serial link and back. It checks that a protection signal, like a breaker trip sent to a distributed energy resource (DER), arrives inside the time limit.",
   "how": "The sending Pi (the one you press Start on, unless you Swap in From → To) sends a 7-byte message every 10 ms down the serial cable or radio. The Pi you send to sends each one straight back and the sending Pi times every round trip. After the main run it also goes quiet for 5 s, 30 s and 2 min, then sends one message, to see how long the first message takes when the link has been idle (a radio can be slow to wake up). Runs 10 minutes at 38400 baud (bits per second).",
   "need": "A USB-serial adapter (or the Pi's serial pins) on each Pi, joined by a null-modem cable for a bench test or through the radios' serial ports (set each radio's serial port to the same speed, 38400, or change the test's speed to match the radio). Each Pi finds its USB-serial adapter by itself (Port: Automatic). Tick the Pi that answers under From → To (⇅ Swap if it should send); the answering Pi needs nothing set up, but its serial port is busy while the test runs. The clocks only matter for the one-way directions.",
-  "pass_means": "Pass = 99 out of every 100 round trips took 60 ms or less, and no more than 0.1 % of messages were lost. The first message after each quiet period must also be inside the limit. One bad message in a thousand is allowed; a pattern of slow ones is not.",
+  "pass_means": "Pass = the 99th-percentile round-trip time (RTT) is 60 ms or less (99 of every 100 messages came back within 60 ms), and no more than 0.1 % of the messages sent were lost (no echo within the timeout). The RTT of the first message after each quiet period must also be 60 ms or less. One bad message in a thousand is allowed; a pattern of slow ones is not.",
   "typical": "Proving a serial path over an 5G router or FirstNet radio can carry a DER trip signal inside 60 ms before it is used in the field."
  },
  "Quick link check": {
   "what": "A one-minute first look at a link: is it up, how fast is it, does it drop anything.",
   "how": "The sending Pi sends a small UDP message (a simple network message with no retries) every 20 ms for one minute. The Pi you send to sends each one straight back and the sending Pi times the round trip. It does not test quiet periods, so it finishes fast.",
   "need": "Both Pis on the same network or on each side of the radio link. Tick the Pi to send to under From → To (or type its IP address); tick several to test them all at once. The answering Pi needs nothing set up: every Pi always answers UDP and TCP on port 20500. Firewalls must let that port through. Pick One way, Round trip or Both ways, and ⇅ Swap to make the far Pi send.",
-  "pass_means": "Pass = 99 out of every 100 round trips took 60 ms or less and no more than 0.1 % of messages were lost.",
+  "pass_means": "Pass = the 99th-percentile round-trip time (RTT) is 60 ms or less (99 of every 100 messages came back within 60 ms) and no more than 0.1 % of the messages sent were lost (no echo within the timeout).",
   "typical": "The first thing to run after plugging in a new radio or changing a setting, before starting a long test."
  },
  "TCP session test": {
   "what": "How a long-lived TCP connection behaves: how fast it sets up, how it copes with quiet periods and how quickly it recovers when the connection drops. TCP is the “reliable” network protocol that SCADA and many relays use.",
   "how": "The sending Pi opens one TCP connection to the Pi you send to and sends a small message every 50 ms for 10 minutes, timing each round trip. It also times the connection set-up. After the main run it goes quiet for 5 s, 30 s and 2 min, then sends one message, to catch radios or firewalls that put idle connections to sleep. If the connection drops, it reconnects and records how long the outage lasted.",
   "need": "Another Pi to send to (pick it or type its IP address); every Pi always answers TCP on port 20500. For a fair result on Wi-Fi, switch off Wi-Fi power saving (the app offers a one-click fix).",
-  "pass_means": "Pass = 99 out of every 100 round trips took 60 ms or less, no more than 0.1 % were lost, and the first message after each quiet period was also inside the limit. Reconnect times are shown but do not decide pass or fail.",
+  "pass_means": "Pass = the 99th-percentile round-trip time (RTT) is 60 ms or less, no more than 0.1 % of the messages sent were lost, and the RTT of the first message after each quiet period was also 60 ms or less. Reconnect times are shown but do not decide pass or fail.",
   "typical": "Checking that a SCADA or DNP3-over-TCP session will stay up and answer quickly across a cellular link that goes quiet between polls."
  },
  "GOOSE trip test - L2": {
   "what": "How fast a Layer-2 GOOSE message (the IEC 61850 substation message used for fast protection signals) crosses the link and returns.",
-  "how": "The sending Pi sends a GOOSE frame, a special Ethernet frame with VLAN priority 4, every 500 ms. The Pi you send to sends a matching GOOSE frame back and the sending Pi times the round trip. Also tests the first message after 5 s and 30 s of quiet. Runs 5 minutes. The app does not build a tunnel: the router in between must carry the Layer-2 traffic.",
+  "how": "The sending Pi sends a GOOSE frame, a special Ethernet frame with VLAN priority 4, every 500 ms. The Pi you send to sends a matching GOOSE frame back and the sending Pi times the round trip (RTT). Also tests the first message after 5 s and 30 s of silence. Runs 5 minutes. The app does not build a tunnel: the router in between must carry the Layer-2 traffic.",
   "need": "Both Pis on the same Layer-2 network (or a tunnel such as GRE that carries Ethernet frames between them), and the Ethernet port chosen on each Pi (row 1 Port on this Pi, More options for the far Pi). The answering Pi listens for this test only while it runs. The full installed app is needed because GOOSE uses raw network access.",
-  "pass_means": "Pass = 99 out of every 100 round trips took 60 ms or less and no more than 0.1 % were lost; the first message after each quiet period must also be inside the limit.",
+  "pass_means": "Pass = the 99th-percentile round-trip time (RTT) is 60 ms or less and no more than 0.1 % of the GOOSE frames sent were lost; the RTT of the first frame after each quiet period must also be 60 ms or less.",
   "typical": "Checking that GOOSE-based protection signals survive an cellular router GRE tunnel or a switched network."
  },
  "GOOSE trip test - L3 multicast": {
   "what": "The same GOOSE round-trip timing, but using routed GOOSE (R-GOOSE) that travels across IP networks as multicast.",
-  "how": "The sending Pi sends a routed-GOOSE message in a UDP multicast packet every 500 ms; the Pi you send to sends one back on a second multicast address and the sending Pi times the round trip. Also tests the first message after 5 s and 30 s of quiet. Runs 5 minutes.",
+  "how": "The sending Pi sends a routed-GOOSE message in a UDP multicast packet every 500 ms; the Pi you send to sends one back on a second multicast address and the sending Pi times the round trip (RTT). Also tests the first message after 5 s and 30 s of silence. Runs 5 minutes.",
   "need": "Both Pis on a network that routes multicast between them (check with your network team), and the Ethernet port chosen on each Pi (row 1 Port on this Pi, More options for the far Pi). The answering Pi mirrors the messages only while the test runs. If the carrier drops multicast, you can enter a unicast fallback address in the settings.",
-  "pass_means": "Pass = 99 out of every 100 round trips took 60 ms or less and no more than 0.1 % were lost; the first message after each quiet period must also be inside the limit.",
+  "pass_means": "Pass = the 99th-percentile round-trip time (RTT) is 60 ms or less and no more than 0.1 % of the messages sent were lost; the RTT of the first message after each quiet period must also be 60 ms or less.",
   "typical": "Checking that routed GOOSE reaches the other site across a cellular or WAN link."
  }
 }
@@ -628,7 +628,7 @@ TRIP_INFO["DER transfer trip \u2014 Orbit radio (2 s budget)"] = {
     "what": "Two Pis act as the two protection relays of a DER transfer-trip scheme: one is the substation relay (SEL-351 / 751 / 651R class), the other the DER intertie relay (SEL-700GT class). The stream runs nonstop in both directions, like real Mirrored Bits, through the radio's serial port. It measures the round trip of every single frame, counts every lost or damaged frame, and checks whether the 200 ms round trip (about 100 ms each way) holds even for the slowest 1 frame in 1000. Our own frame format: NOT wire-compatible with SEL relays.",
     "how": "Each Pi sends a 19-byte frame nonstop: eight status bits, a frame number, the send time, the number and send time of the last frame it received from the other end, and a CRC (checksum). The frames carry the same line load as an SEL-300 class relay (240 messages a second at 60 Hz; SEL-311C manual Table H.2): at 19200 baud one frame every 19.8 ms, about 50 a second in each direction, half of the line (a quarter at 38400). Back to back (\"Normal\" rate in the channel settings) is a stress test that no DER relay matches. Each side returns what it last heard, so each side can work out the round trip with no clock sync (minus the time it held the frame). A frame with a bad CRC is thrown away and counted; gaps in the frame numbers give the exact number of lost frames. A bit only counts after two good frames in a row show the same value, and a bad or missing frame drops the channel (ROK) at once. The substation Pi flips the trip bit (TMB1) every 2 s and the DER Pi notes when it sees it. Every figure is kept as a running summary, so a run of days uses no more memory and about 1 MB of storage per day. Set the duration (24 h to start; run for days to catch the worst case).",
     "need": "A USB-serial adapter (or the Pi's serial pins) on each Pi, the serial cable of each Pi going into the Orbit radio's serial port. The speed must be set to match the radio's serial port (38400 recommended); this test is shipped at 19200 (9600 also works), so pick the radio's speed before you start; for a bench check use a null-modem cable between the Pis. Set each Orbit to send ONE message per packet: a short character timeout (about 2 character times, around 1 ms at 19200 baud) and a packet size equal to the frame (19 bytes), otherwise it may hold serial bytes back and add delay. The Pi does not change the Orbit; type what you set into \"Radio serial packetization\" so every result records it. The Pi you send to joins in for the length of the test (mirror image: PROTO B, IDs swapped). One-way times need GPS time on both Pis, which is not built in: until then one-way = round trip / 2, and says so.",
-    "pass_means": "Pass = 99.9 out of every 100 frames came round in 200 ms or less (the 99.9th percentile), no more than 0.1 % of frames were lost, ROK was down for no more than 0.1 % of the time, and RBAD never asserted. The result also shows the median, 95th, 99th, 99.9th and slowest round trip, frames lost, CRC errors, number of outages and the longest one. A bench result over a cable is not the radio result.",
+    "pass_means": "Pass = the 99.9th-percentile round-trip time (RTT) of the frames is 200 ms or less (999 of every 1,000 frames; the limit is on the full RTT, not RTT/2), no more than 0.1 % of the frames were lost, ROK was down for no more than 0.1 % of the test time, and RBAD never asserted. The result also shows the median, 95th, 99th, 99.9th and slowest round trip, frames lost, CRC errors, number of outages and the longest one. A bench result over a cable is not the radio result.",
     "typical": "Showing that a radio link meets the transfer-trip budget (IEEE 1547 allows 2,000 ms in total; the link should use well under 100 ms of it), including the rare slow frame that a short test never sees."
 }
 
@@ -659,7 +659,7 @@ def _relay_info(key: str, what: str, rate_line: str, typical: str) -> dict:
                 "message rate and the share of the serial line used. The Timed format (in the settings) measures every frame's round trip at the SAME "
                 "line load. " + _RELAY_NOT_WIRE),
         "need": _RELAY_COMMON_NEED,
-        "pass_means": "Pass = 99 out of every 100 bit changes crossed in 60 ms or less, ROK was 0 for no more than 0.1 % of the time, and RBAD never asserted.",
+        "pass_means": "Pass = the 99th-percentile bit transfer time is 60 ms or less (99 of every 100 flipped test bits showed up at the far Pi within 60 ms: one way when both clocks are synced, otherwise RTT/2 of the echo bit), ROK was 0 for no more than 0.1 % of the test time, and RBAD never asserted.",
         "typical": typical,
     }
 
@@ -718,9 +718,9 @@ def _sel300_timed_info(r: dict, what: str) -> dict:
                 "the pickup / dropout counts [RMBnPU / RMBnDO]; the sender ID [TXID/RXID] is checked; after 2 errors in a row an end sends SEL's "
                 "attention (re-sync) message. The starting Pi flips bit 1 every 2 s. The result shows the relay model, message rate and share of the line. "
                 + _RELAY_NOT_WIRE),
-        "pass_means": ("Pass = 99 out of 100 within 60 ms one way, ROK was 0 for no more than 0.1 % of the time, and RBAD never asserted. Timed: the one-way "
-                       "time is ESTIMATED as half the round trip, and no more than 0.1 % of frames may be lost. Real Mirrored Bits load: the 60 ms is held "
-                       "against the bit transfer time."),
+        "pass_means": ("Pass = p99 one-way delay of 60 ms or less (99 of 100), ROK was 0 for no more than 0.1 % of the test time, and RBAD never asserted. Timed: the "
+                       "one-way delay is ESTIMATED as RTT/2 (half the round trip of each frame), and no more than 0.1 % of frames may be lost. Real Mirrored Bits "
+                       "load: the 60 ms is held against the bit transfer time (one way when both clocks are synced, otherwise RTT/2 of the echo bit)."),
     }
 
 
@@ -736,11 +736,11 @@ def relay_presets() -> List[dict]:
         if timed:
             text = (desc + " Default format: Timed (numbered, time-stamped frames at the same line load: round trip of every frame, lost / out-of-order / "
                     "corrupted told apart). Pick 'Real Mirrored Bits load' for the relay's own message stream, 240 a second, with SEL's documented channel "
-                    "behaviour. Pass = 99 % within 60 ms one way (Timed: estimated as half the round trip; Real load: bit transfer time), ROK down no more "
-                    "than 0.1 % of the time, no RBAD. Not wire-compatible with SEL relays (not compatible with SEL relays in any form).")
+                    "behaviour. Pass = p99 within 60 ms one way (Timed: one-way delay estimated as RTT/2; Real load: bit transfer time), ROK down no more "
+                    "than 0.1 % of the test time, no RBAD. Not wire-compatible with SEL relays (not compatible with SEL relays in any form).")
         else:
             text = (desc + " Real Mirrored Bits load with SEL's documented channel behaviour (Timed format selectable at the same line load). "
-                    "Pass = 99 % of bit changes within 60 ms, ROK down no more than 0.1 % of the time, no RBAD. Not wire-compatible with SEL relays.")
+                    "Pass = p99 bit transfer time ≤ 60 ms, ROK down no more than 0.1 % of the test time, no RBAD. Not wire-compatible with SEL relays.")
         out.append(_preset(name, text,
                            transport="serial", serial={"baud": 38400}, mode="mirrored", frame="compact", interval_ms=50, duration_s=600,
                            length_choices=[60, 600, 3600, 86400], threshold_ms=60, rule={"percentile": 99},
@@ -755,12 +755,12 @@ def _trip_presets() -> List[dict]:
     return [
         _preset("DER trip test",
                 "Emulates a Mirrored Bits trip signal over a serial link: a small message every 10 ms for 10 minutes, "
-                "plus 'first message after quiet' checks. Pass = 99 % of messages arrive within 60 ms.",
+                "plus 'first message after quiet' checks. Pass = p99 RTT ≤ 60 ms (99 % of messages come back within 60 ms) and loss ≤ 0.1 % of messages sent.",
                 transport="serial", serial={"baud": 38400}, frame="compact", interval_ms=10, duration_s=600, length_choices=[60, 600, 3600, 86400],
                 threshold_ms=60, idle_gaps_s=idle, idle_repeats=3, rule={"percentile": 99}),
         _preset("DER transfer trip \u2014 Orbit radio (2 s budget)",
                 "Substation relay (SEL-351/751/651R class) \u2192 DER relay (SEL-700GT class), nonstop frames both ways over the radio's serial port at 19200 baud at an SEL-300 relay's line load (a 19-byte frame every 19.8 ms = 240 relay messages a second at 60 Hz; set the speed to match the radio's serial port, 38400 recommended): "
-                "round trip of every frame from the echo, lost frames, CRC errors, outages. Pass = 99.9 % of round trips within 200 ms. Run for days to catch the worst case. Our own frame format: not SEL wire-compatible.",
+                "round trip (RTT) of every frame from the echo, lost frames, CRC errors, outages. Pass = p99.9 RTT ≤ 200 ms (the full round trip), frame loss ≤ 0.1 %, ROK down ≤ 0.1 % of the test time. Run for days to catch the worst case. Our own frame format: not SEL wire-compatible.",
                 transport="serial", serial={"baud": 19200}, mode="mirrored", frame="compact", interval_ms=10, duration_s=24 * 3600, length_choices=[60, 600, 3600, 86400],
                 threshold_ms=200, timeout_ms=1000, rule={"percentile": 99.9, "max_loss_pct": 0.1},
                 mirrored={"codec": "trip", "limit_basis": "round_trip", "trip_every_s": 2.0, "max_down_pct": 0.1,
@@ -774,11 +774,11 @@ def _trip_presets() -> List[dict]:
                 transport="tcp", frame="extended", interval_ms=50, duration_s=600, threshold_ms=60, length_choices=[60, 600, 3600],
                 idle_gaps_s=idle, idle_repeats=2),
         _preset("GOOSE trip test - L2",
-                "Layer-2 GOOSE (Ethernet, VLAN priority 4) event round trip across the link. Pass = 99 % within 60 ms.",
+                "Layer-2 GOOSE (Ethernet, VLAN priority 4) event round trip across the link. Pass = p99 RTT ≤ 60 ms.",
                 transport="goose_l2", interval_ms=500, duration_s=300, threshold_ms=60, frame="extended", length_choices=[60, 300, 3600],
                 idle_gaps_s=[5, 30], idle_repeats=3),
         _preset("GOOSE trip test - L3 multicast",
-                "Layer-3 routed GOOSE (R-GOOSE over UDP multicast) event round trip. Pass = 99 % within 60 ms.",
+                "Layer-3 routed GOOSE (R-GOOSE over UDP multicast) event round trip. Pass = p99 RTT ≤ 60 ms.",
                 transport="goose_l3", interval_ms=500, duration_s=300, threshold_ms=60, frame="extended", length_choices=[60, 300, 3600],
                 idle_gaps_s=[5, 30], idle_repeats=3),
     ]
@@ -796,24 +796,24 @@ def generator_presets() -> List[dict]:
              "A trip-like UDP stream at the rate an SEL-300 class relay sends Mirrored Bits: 240 packets a second (1 per 1/4 cycle at 60 Hz). Real relays send "
              "4-byte messages on a serial or fibre channel, not IP; over IP a converter or radio wraps them in Ethernet, IP and UDP headers. 66-byte frames "
              "(without FCS) are the smallest this generator sends (24 bytes of test header on 42 bytes of headers); a tunnel (GRE, IPsec) adds more on the "
-             "way. About 0.13 Mb/s each direction sent. Not the Mirrored Bits protocol: for the serial channel itself use the SEL relay tests on the Tests screen. Runs 10 minutes; pass = loss 0.1 % or less, one-way delay 60 ms or less (needs both clocks synced) and jitter 10 ms or less. For a round-trip trip test or quiet-period checks over IP, use Quick link check or ＋ New test on the Tests screen.",
+             "way. About 0.13 Mbit/s of frames sent From → To (Ethernet frame bytes). Not the Mirrored Bits protocol: for the serial channel itself use the SEL relay tests on the Tests screen. Runs 10 minutes; pass = packet loss ≤ 0.1 % of packets sent, p99 one-way delay ≤ 60 ms (needs both clocks synced) and jitter (RFC 3550) ≤ 10 ms. For a round-trip trip test or quiet-period checks over IP, use Quick link check or ＋ New test on the Tests screen.",
              [S("Trip-like UDP", type="udp", rate={"pps": 240}, size={"mode": "fixed", "size": 66}, rtt_probe_pps=20)], 600,
              max_loss_pct=0.1, max_latency_ms=60, max_jitter_ms=10),
         _gen("SCADA / DNP3 polling", "Small polling requests and responses over TCP, both directions, like a SCADA master polling a remote site.",
              [S("Poll request (from → to)", type="tcp", rate={"pps": 20}, size={"mode": "range", "min": 40, "max": 250}),
               S("Poll response (to → from)", type="tcp", direction="b_to_a", rate={"pps": 20}, size={"mode": "range", "min": 80, "max": 600})], 60,
              max_loss_pct=0.5, max_latency_ms=100, latency_percentile=95),
-        _gen("Video / CCTV stream", "A steady 4 Mb/s camera-style stream of 1,358-byte packets in small bursts.",
+        _gen("Video / CCTV stream", "A steady 4 Mbit/s (Ethernet frame bytes) camera-style stream of 1,358-byte frames in small bursts.",
              [S("Camera stream", type="udp", rate={"mbps": 4}, size={"mode": "fixed", "size": 1358}, burst_packets=7, rtt_probe_pps=5)], 60,
              max_loss_pct=0.5, max_jitter_ms=30, min_throughput_mbps=3.8),
-        _gen("Fill a 5G link", "Pushes 50 Mb/s of large packets to see how much the link carries, with a small trip-like stream alongside to show delay under load.",
+        _gen("Fill a 5G link", "Pushes 50 Mbit/s offered (Ethernet frame bytes) of large packets to see how much the link carries, with a small trip-like stream alongside to show delay under load.",
              [S("Bulk load", type="udp", rate={"mbps": 50}, size={"mode": "fixed", "size": 1400}, rtt_probe_pps=20),
               S("Trip-like (under load)", type="udp", rate={"pps": 100}, size={"mode": "fixed", "size": 80}, rtt_probe_pps=20)], 30,
              max_loss_pct=1, max_latency_ms=100),
-        _gen("Throughput (find the clean rate)", "How much does the link carry cleanly? A 5-second flood measures the top rate, then the same traffic is sent in 5 steps (1/8, 1/4, 1/2, 3/4 and all of it), 10 seconds each. The result is the highest rate with loss inside the limit.",
+        _gen("Throughput (find the clean rate)", "How much does the link carry cleanly? A 5-second flood measures the top rate, then the same traffic is sent in 5 steps (1/8, 1/4, 1/2, 3/4 and all of it), 10 seconds each. The result is the highest offered rate at which packet loss stays within the limit.",
              [S("Throughput", type="udp", rate={"mbps": 10}, size={"mode": "fixed", "size": 1400}, rtt_probe_pps=10)], 55,
              steps={"enabled": True}, max_loss_pct=0.1),
-        _gen("IMIX (mixed packet sizes)", "20 Mb/s of the classic internet mix (64 / 594 / 1,514-byte frames): mostly small packets with some medium and large ones.",
+        _gen("IMIX (mixed packet sizes)", "20 Mbit/s offered (Ethernet frame bytes) of the classic internet mix (64 / 594 / 1,514-byte frames): mostly small packets with some medium and large ones.",
              [S("IMIX", type="udp", rate={"mbps": 20}, size={"mode": "imix"}, rtt_probe_pps=10)], 30, max_loss_pct=0.5),
         _gen("Burst stress", "Bursts of 50 packets back to back every 20 ms. Finds the point where the link starts dropping.",
              [S("Bursts", type="udp", rate={"mbps": 10}, size={"mode": "fixed", "size": 1000}, burst_packets=50, burst_gap_ms=20, rtt_probe_pps=10)], 30,
@@ -845,7 +845,7 @@ def testset_presets() -> List[dict]:
                  "for the chosen length; the table shows what sharing the link cost each of them against its example target.", "fan",
                  ["scada_poll", "nms", "video"], 600),
         _testset("FAN mix \u00b7 full (adds transfer trip and AMI)",
-                 "The FAN mix plus a transfer-trip stream, unsolicited SCADA and AMI meter reads, with a third step that adds 20 Mb/s of fill traffic. "
+                 "The FAN mix plus a transfer-trip stream, unsolicited SCADA and AMI meter reads, with a third step that adds 20 Mbit/s of fill traffic. "
                  "The transfer trip here is a trip-like UDP stream; the serial trip stays its own test.", "fan",
                  ["trip", "scada_poll", "scada_unsol", "nms", "video", "ami"], 600, fill=True, fill_mbps=20),
         _testset("AMI backhaul",

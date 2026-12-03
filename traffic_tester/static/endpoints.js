@@ -85,14 +85,14 @@ export function directionReason(p, d, ui = {}) {
   }
   if (d === 'reverse' && e.tk === 'addr') return `${e.to} is a typed address, not a Pi in your list, so this Pi cannot start a test there. Add it with “Add a Pi by IP”.`;
   const bad = [clockOf(p, 'source', ui), clockOf(p, 'dest', ui)].filter(c => c.state === 'bad');
-  if (bad.length) return `${bad.map(c => c.name).join(' and ')}: the clock is not synced. One-way timing needs both Pis’ clocks synced (Setup → Time).`;
+  if (bad.length) return `${bad.map(c => c.name).join(' and ')}: the clock is not synced. One-way delay needs both Pis’ clocks synced (Setup → Time).`;
   return '';
 }
 const DIRS = [
-  ['round_trip', 'Round trip', () => 'The far end sends every message straight back, and the sending Pi times the whole trip. The classic test; works with every link type.'],
-  ['forward', 'One way: from → to', e => `Times only the trip from ${e.from} to ${e.to}. Needs both Pis’ clocks synced.`],
-  ['reverse', 'One way: to → from', e => `Times only the trip from ${e.to} to ${e.from}. Needs both Pis’ clocks synced.`],
-  ['both', 'Both ways at once', e => `${e.from} and ${e.to} send to each other at the same time; each direction is timed as a round trip. UDP and TCP only.`],
+  ['round_trip', 'Round trip (RTT)', () => 'The far end sends every message straight back and the sending Pi stops the clock (RTT). One clock, no time sync needed; works with every link type.'],
+  ['forward', 'One-way delay: from → to', e => `The limit applies to the one-way delay from ${e.from} to ${e.to} (not the RTT). Needs both Pis’ clocks synced.`],
+  ['reverse', 'One-way delay: to → from', e => `The limit applies to the one-way delay from ${e.to} to ${e.from} (not the RTT). Needs both Pis’ clocks synced.`],
+  ['both', 'Both ways at once', e => `${e.from} and ${e.to} send to each other at the same time; each direction is judged on its own RTT. UDP and TCP only.`],
 ];
 // Problems with the choice itself (before anything is asked of the network): [{s, title, text, link?}]
 export function endpointProblems(p, ui = {}) {
@@ -145,7 +145,7 @@ function clockLine(p, ui, e) {
   const cs = [clockOf(p, 'source', ui), clockOf(p, 'dest', ui)].filter((c, i, a) => c.name && (i === 0 || c.name !== a[0].name));
   const known = cs.some(c => c.state !== 'unknown') || cs.length > 1;
   if (!known) return '';
-  const txt = c => `${esc(c.name)}: ${c.state === 'ok' ? 'clock synced' + (c.off != null ? ` (${Math.abs(c.off) < 10 ? Number(c.off).toFixed(1) : Math.round(c.off)} ms off)` : '') : c.state === 'bad' ? '<b>clock not synced</b>' : 'clock checked when you press Check'}`;
+  const txt = c => `${esc(c.name)}: ${c.state === 'ok' ? 'clock synced' + (c.off != null ? ` (offset ${Math.abs(c.off) < 10 ? Number(c.off).toFixed(1) : Math.round(c.off)} ms)` : '') : c.state === 'bad' ? '<b>clock not synced</b>' : 'clock checked when you press Check'}`;
   return `<p class="muted epclocks" data-testid="setup-clocks">${cs.map(txt).join(' · ')} · <a href="#config/time" data-testid="setup-time-source-link">Setup → Time</a></p>`;
 }
 const portLine = (what, name, inner) => `<label class="f"><span>${esc(what)} <b>${esc(name)}</b></span>${inner}</label>`;
@@ -182,7 +182,7 @@ export function endpointsHtml(p, ui = {}, opts = {}) {
   let ports = '';
   if (opts.ports) {
     if (t === 'serial') ports = `<div class="grid g2 epports">${['source', 'dest'].map(w => `<div>${serialSelect(p, w, e, ui)}</div>`).join('')}</div>`;
-    else if (IP(t)) ports = `<div class="grid g2 epports"><label class="f"><span>Port ${tip('Every Pi always answers on port 20500, so this normally stays as it is. If you change it, the Pi that answers opens the new port for the test.')}</span><input type="number" data-ep="net-port" data-ep-key="net-port" data-testid="setup-port" data-path="net.port" value="${esc(p.net.port)}"></label></div>`;
+    else if (IP(t)) ports = `<div class="grid g2 epports"><label class="f"><span>UDP / TCP port ${tip('Every Pi always answers on port 20500, so this normally stays as it is. If you change it, the Pi that answers opens the new port for the test.')}</span><input type="number" data-ep="net-port" data-ep-key="net-port" data-testid="setup-port" data-path="net.port" value="${esc(p.net.port)}"></label></div>`;
     else ports = `<div class="grid g2 epports">${['source', 'dest'].map(w => `<div>${ifaceSelect(p, w, e)}</div>`).join('')}</div>`;
   }
   return `<div class="grid g2">${pickerHtml({ p, which: 'source', ui, label: 'Send from', testid: 'setup-from', hostTestid: 'setup-from-host', tipText: 'The Pi that sends the test messages (the one you are using, or another Pi on the network).' })}

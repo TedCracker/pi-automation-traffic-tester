@@ -5,6 +5,7 @@ import { S, isTestset } from './state.js';
 import { renderTestset } from './testset.js';
 import { loadPeers } from './endpoints.js';
 import { openNewTest, newTestOpen, closeNewTest } from './newtest.js';
+import { ruleText } from './custom.js';
 import { Job } from './job.js';
 import { setLoaded, loadedProfile } from './transport.js';
 import { baselineCardHtml, openBaseline } from './baseline.js';
@@ -45,7 +46,7 @@ const trips = () => S.profiles.filter(p => !p.kind || p.kind === 'trip' || isTes
 const GROUPS = CATS.map(([k, t]) => [k, t]);
 const groupOf = category;
 const tsLine = p => { const n = p.gen.streams.filter(s => s.enabled !== false).length, t = p.gen.testset; return `${n} application${n === 1 ? '' : 's'} · ${t.alone && n > 1 ? 'alone, then together' : 'together'}${t.fill ? ', plus fill' : ''} · ${dur(p.gen.duration_s)}${(t.lengths || []).length ? ' (length is a choice)' : ''}`; };
-const kindLine = p => isTestset(p) ? tsLine(p) : `${p.mode === 'mirrored' ? 'Mirrored Bits mode' : TRANSPORT_NAMES[p.transport]} · ${p.mode === 'mirrored' ? (p.transport === 'serial' ? p.serial.baud : p.mirrored.rate_baud) + ' baud · test bit every ' + p.mirrored.trip_every_s + ' s' : p.interval_ms + ' ms'} · ${dur(p.duration_s)} · limit ${p.threshold_ms} ms`;
+const kindLine = p => isTestset(p) ? tsLine(p) : `${p.mode === 'mirrored' ? 'Mirrored Bits mode' : TRANSPORT_NAMES[p.transport]} · ${p.mode === 'mirrored' ? (p.transport === 'serial' ? p.serial.baud : p.mirrored.rate_baud) + ' baud · test bit every ' + p.mirrored.trip_every_s + ' s' : 'a message every ' + p.interval_ms + ' ms'} · ${dur(p.duration_s)} · pass if ${ruleText(p)}`;
 function tcardHtml(p, i, list) {
   const nm = esc(p.name);
   return `<div class="pcard" data-gcat="${groupOf(p)}" data-act="info" data-id="${p.id}" data-tcard="1" tabindex="0" role="button" aria-label="${nm}: open what this test checks and how it works">
@@ -192,11 +193,11 @@ const SECTIONS = [['what', 'What it tests'], ['how', 'How it works'], ['need', '
 const five = i => SECTIONS.map(([k, t]) => `<h3>${t}</h3><p>${esc(i[k])}</p>`).join('');
 export function infoBody(p) {
   if (isTestset(p)) {
-    const t = p.gen.testset, rows = p.gen.streams.map(s => { const g = s.target || {}; return `<li><b>${esc(s.name)}</b> <span class="muted">${esc([g.max_latency_ms != null ? `latency ≤ ${g.max_latency_ms} ms` : '', g.max_loss_pct != null ? `loss ≤ ${g.max_loss_pct} %` : '', g.max_jitter_ms != null ? `jitter ≤ ${g.max_jitter_ms} ms` : '', g.min_throughput_mbps ? `at least ${g.min_throughput_mbps} Mb/s` : '', g.min_availability_pct != null ? `available ≥ ${g.min_availability_pct} %` : '', g.max_outage_ms != null ? `longest outage ≤ ${g.max_outage_ms} ms` : '', g.latency_basis === 'half_rtt' && g.max_latency_ms != null ? 'latency = one-way est. (RTT/2)' : ''].filter(Boolean).join(' · '))}</span></li>`; }).join('');
+    const t = p.gen.testset, rows = p.gen.streams.map(s => { const g = s.target || {}; return `<li><b>${esc(s.name)}</b> <span class="muted">${esc([g.max_latency_ms != null ? `${g.latency_percentile === 100 ? 'max' : 'p' + (g.latency_percentile || 99)} ${g.latency_basis === 'half_rtt' ? 'one-way delay (RTT/2, est.)' : 'one-way delay (synced clocks)'} ≤ ${g.max_latency_ms} ms` : '', g.max_loss_pct != null ? `packet loss ≤ ${g.max_loss_pct} % of packets sent` : '', g.max_jitter_ms != null ? `jitter (RFC 3550) ≤ ${g.max_jitter_ms} ms` : '', g.min_throughput_mbps ? `received rate ≥ ${g.min_throughput_mbps} Mbit/s` : '', g.min_availability_pct != null ? `availability ≥ ${g.min_availability_pct} % of the test time` : '', g.max_outage_ms != null ? `longest outage ≤ ${g.max_outage_ms} ms` : ''].filter(Boolean).join(' · '))}</span></li>`; }).join('');
     const tag = `<p><span class="tag ${p.builtin ? 'preset' : ''}">${p.builtin ? 'Built-in' : 'Mine'}</span> <span class="muted">${esc(tsLine(p))}</span></p>`;
     if (p.info && !p.edited) return tag + five(p.info) + `<h3>The applications and their targets</h3><ul>${rows}</ul><p class="muted">The targets are example values. Edit any of them on the test page.</p>`;
     return tag + `<h3>What it tests</h3><p>${esc(p.description)}</p><h3>The applications and their targets</h3><ul>${rows}</ul>
-      <h3>How it runs</h3><p>${t.alone ? `Each application runs alone for ${t.alone_s} s (not judged), then ` : ''}all of them run together for the length you choose (judged against each target)${t.fill ? `, then once more with ${t.fill_mbps} Mb/s of fill traffic (shown, not judged)` : ''}. One result, one report.</p>
+      <h3>How it runs</h3><p>${t.alone ? `Each application runs alone for ${t.alone_s} s (not judged), then ` : ''}all of them run together for the length you choose (judged against each target)${t.fill ? `, then once more with ${t.fill_mbps} Mbit/s of fill traffic (Ethernet frame rate; shown, not judged)` : ''}. One result, one report.</p>
       <p class="muted">The targets are example values, not from a standard. Edit any of them on the test page.</p>`;
   }
   const tags = `<p><span class="tag ${p.builtin ? 'preset' : ''}">${p.builtin ? 'Built-in' : 'Mine'}</span> ${p.edited ? '<span class="tag edited">Edited</span> ' : ''}<span class="muted">${esc(kindLine(p))}</span></p>`;

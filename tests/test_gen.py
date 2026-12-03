@@ -156,7 +156,7 @@ def test_verdict_each_criterion():
     assert GR.verdict(summary(), rule)["pass"]
     assert "lost" in GR.verdict(summary(loss_pct=2.0), rule)["reasons"][0]
     assert any("jitter" in r for r in GR.verdict(summary(jitter_ms=9), rule)["reasons"])
-    assert any("within 80 ms" in r for r in GR.verdict(summary(lat_ms={"p50": 5, "p95": 8, "p99": 80, "max": 90}), rule)["reasons"])
+    assert any("one-way delay p99 was 80 ms" in r for r in GR.verdict(summary(lat_ms={"p50": 5, "p95": 8, "p99": 80, "max": 90}), rule)["reasons"])
     assert any("Throughput" in r for r in GR.verdict({**summary(), "totals": {"tx_pkts": 10, "rx_pkts": 10, "rx_mbps": 1.0}}, rule)["reasons"])
     assert not GR.verdict(summary(lat_ms={"p50": 5, "p95": 8, "p99": 10, "max": 80}), {**rule, "latency_percentile": 100})["pass"]
 

@@ -92,10 +92,10 @@ def assess(i: Dict) -> List[dict]:
     asked, sent = i.get("asked_pps"), i.get("sent_pps")
     if asked and sent is not None and asked > 0 and sent < SENT_SHARE_LIMIT * asked:
         unit = i.get("unit") or "messages/s"
-        add("limit", "rate", f"{pi} sent only {100.0 * sent / asked:.0f} % of the asked rate ({_num(sent)} of {_num(asked)} {unit})")
+        add("limit", "rate", f"{pi} sent only {100.0 * sent / asked:.0f} % of the offered rate ({_num(sent)} of {_num(asked)} {unit})")
     drops = i.get("rx_drops")
     if drops:
-        add("limit", "rx_drops", f"{pi}'s receive buffer dropped {int(drops):,} packets")
+        add("limit", "rx_drops", f"{pi}'s receive buffer dropped {int(drops):,} packets (lost in the Pi, not on the link)")
     late, interval = i.get("late_ms"), i.get("interval_ms")
     if late is not None and late > max(LATE_MIN_MS, LATE_SHARE * float(interval or 0)):
         add("warn", "late", f"{pi}: sending ran late by {_num(late)} ms")
@@ -104,12 +104,12 @@ def assess(i: Dict) -> List[dict]:
         add("warn", "cpu", f"{pi}: processor at {cpu:.0f} %")
     off, maxo = i.get("clock_offset_ms"), i.get("max_clock_offset_ms")
     if i.get("one_way") and off is not None and maxo and abs(off) > maxo:
-        add("warn", "clock", f"{pi}: clock {_num(abs(off))} ms apart (one-way timing needs {maxo:g} ms or less)")
+        add("warn", "clock", f"{pi}: clock offset {_num(abs(off))} ms from the other Pi (one-way delay needs {maxo:g} ms or less)")
     if i.get("wifi_power_save"):
         add("warn", "wifi_ps", f"{pi}: Wi-Fi power saving is on{(' (' + str(i['wifi_iface']) + ')') if i.get('wifi_iface') else ''}; it adds wake-up delay")
     fl = i.get("ftdi_latency_ms")
     if fl is not None and fl > 1:
-        add("warn", "ftdi", f"{pi}: the USB adapter holds data for up to {int(fl)} ms")
+        add("warn", "ftdi", f"{pi}: the USB-serial adapter's latency timer is {int(fl)} ms (it can hold data that long, adding delay)")
     out.sort(key=lambda r: -_rank(r["level"]))
     return out
 

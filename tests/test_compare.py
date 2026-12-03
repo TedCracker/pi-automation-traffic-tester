@@ -33,7 +33,7 @@ def test_two_trip_results_table_change_sentence_and_chart(st):
     ch = rows["p99"]["change"][1]
     assert ch["abs"] == 38.0 and ch["state"] == "more" and ch["judged"] == "worse" and ch["pct"] == pytest.approx(92.7)
     assert rows["loss"]["change"][1]["judged"] == "worse" and rows["sent"]["change"][1]["state"] == "same" and rows["sent"]["change"][1]["judged"] is None
-    assert "typical message took 16 ms longer in B than in A" in c["sentence"] and "38 ms longer" in c["sentence"] and "B lost more" in c["sentence"]
+    assert "RTT p50 was 16 ms higher in B than in A" in c["sentence"] and "RTT p99 was 38 ms higher than A's" in c["sentence"] and "B lost more" in c["sentence"]
     assert c["setup_diff"] == [] and c["setup_line"] == "The setup was the same in every result."
     h = c["chart"]
     assert h["type"] == "hist" and h["limit_ms"] == 60 and len(h["edges"]) == C.BINS + 1 and [s["letter"] for s in h["series"]] == ["A", "B"]
@@ -53,8 +53,8 @@ def test_setup_differences_in_one_line(st):
     b = trip_run(st, thr=40, extra_prof={"interval_ms": 100})
     c = C.compare(st, [a, b])
     labels = [d["label"] for d in c["setup_diff"]]
-    assert "Delay limit" in labels and "Message every" in labels and "Link" not in labels
-    assert "Delay limit: A 60 ms, B 40 ms" in c["setup_line"]
+    assert "Delay limit" in labels and "Send interval" in labels and "Link" not in labels
+    assert "Delay limit: A 60 ms RTT, B 40 ms RTT" in c["setup_line"]
     assert c["chart"]["limit_ms"] is None                              # two limits: no single line to draw
 
 
@@ -92,7 +92,7 @@ def test_generator_results_throughput_lines_from_zero(st):
     assert s0["t"][0] == 1.0 and s0["rx_mbps"][0] == pytest.approx(5.0, abs=0.01) and s1["rx_mbps"][0] == pytest.approx(8.0, abs=0.01) and s1["lat_ms"][0] == 15.0
     rows = {r["key"]: r for r in c["rows"]}
     assert rows["rx_mbps"]["change"][1]["judged"] == "better" and rows["loss"]["change"][1]["judged"] == "worse"
-    assert "B carried 3 Mb/s more than A" in c["sentence"]
+    assert "B carried 3 Mbit/s more than A" in c["sentence"]
 
 
 def test_mirrored_bits_results(st):
@@ -101,7 +101,7 @@ def test_mirrored_bits_results(st):
     assert c["kind"] == "mirrored" and c["kind_name"] == "Mirrored Bits test"
     rows = {r["key"]: r for r in c["rows"]}
     assert rows["avail"]["change"][1]["judged"] == "worse" and rows["p99"]["label"].startswith("Bit transfer time") and rows["rejected"]["values"] == [1, 1]
-    assert "bit change" in c["sentence"] and "ROK availability was lower" in c["sentence"] and c["chart"]["type"] == "hist"
+    assert "bit transfer time p50 was" in c["sentence"] and "channel availability was lower" in c["sentence"] and c["chart"]["type"] == "hist"
 
 
 # ---------------------------------------------------------------- baseline
@@ -115,14 +115,14 @@ def test_baseline_is_per_saved_test_and_later_runs_show_the_change(st):
     assert v["is_baseline"] and "is the baseline" in v["text"]
     later = trip_run(st, name="DER trip", p99=79.0, lost=2)
     v = C.vs_baseline(st, st.get_run(later))
-    assert v["text"] == "vs baseline: p99 +38 ms · loss +0.2 %" and v["run_id"] == base and not v["is_baseline"]
+    assert v["text"] == "vs baseline: RTT p99 +38 ms · message loss +0.2 %" and v["run_id"] == base and not v["is_baseline"]
     assert [i["judged"] for i in v["items"]] == ["worse", "worse"]
     better = trip_run(st, name="DER trip", p99=35.0)
-    assert C.vs_baseline(st, st.get_run(better))["text"] == "vs baseline: p99 −6 ms · loss same"
+    assert C.vs_baseline(st, st.get_run(better))["text"] == "vs baseline: RTT p99 −6 ms · message loss same"
     assert C.vs_baseline(st, st.get_run(old)) is None                   # only LATER runs are measured against it
     assert C.vs_baseline(st, st.get_run(other)) is None                 # another saved test has no baseline
     lst = {r["id"]: r for r in st.list_runs()}
-    assert lst[later]["vs_baseline"]["text"].startswith("vs baseline: p99 +38 ms") and lst[base]["vs_baseline"]["is_baseline"] and lst[other]["vs_baseline"] is None
+    assert lst[later]["vs_baseline"]["text"].startswith("vs baseline: RTT p99 +38 ms") and lst[base]["vs_baseline"]["is_baseline"] and lst[other]["vs_baseline"] is None
     assert lst[later]["kind"] == "trip"
     # a newer baseline replaces the old one; clearing removes it; deleting the baseline run forgets it
     C.set_baseline(st, later)
@@ -140,8 +140,8 @@ def test_baseline_of_a_test_with_several_links_matches_link_by_link(st):
     assert C.vs_baseline(st, st.get_run(b2))["is_baseline"]             # both links of the baseline test are "the baseline"
     n1 = trip_run(st, tester="pi1", refl="pi2", p99=25.0, gid=9)
     n2 = trip_run(st, tester="pi1", refl="pi3", p99=45.0, gid=9)
-    assert C.vs_baseline(st, st.get_run(n1))["text"].startswith("vs baseline: p99 +5 ms")
-    assert C.vs_baseline(st, st.get_run(n2))["text"].startswith("vs baseline: p99 −5 ms")
+    assert C.vs_baseline(st, st.get_run(n1))["text"].startswith("vs baseline: RTT p99 +5 ms")
+    assert C.vs_baseline(st, st.get_run(n2))["text"].startswith("vs baseline: RTT p99 −5 ms")
     assert st.group_run_ids(n1) == [n1, n2] and st.group_run_ids(b2) == [b1, b2] and st.group_run_ids(9999) == []
 
 
@@ -166,7 +166,7 @@ def test_api_compare_baseline_and_pdf(client):
     assert client.post(f"/api/runs/{a}/baseline").json()["run_id"] == a
     assert client.post("/api/runs/999/baseline").status_code == 404
     one = client.get(f"/api/runs/{b}").json()
-    assert one["vs_baseline"]["text"].startswith("vs baseline: p99 +38 ms") and one["kind"] == "trip"
+    assert one["vs_baseline"]["text"].startswith("vs baseline: RTT p99 +38 ms") and one["kind"] == "trip"
     lst = {x["id"]: x for x in client.get("/api/runs").json()}
     assert lst[a]["vs_baseline"]["is_baseline"] and lst[b]["vs_baseline"]["run_id"] == a
     assert client.get(f"/api/compare?run_ids={a},{b}").json()["runs"][0]["baseline"] is True
@@ -187,7 +187,7 @@ def test_comparison_pdf_is_one_page_with_table_sentence_and_setup(st):
     txt = pdf_text(pdf)
     import re
     assert len(re.findall(rb"/Type\s*/Page(?!s)", pdf)) == 1                 # one page
-    for frag in ("Comparison", "Change \\(B against A\\)", "Slowest 1 % \\(p99\\)", "+38 ms", "Utility", "baseline", "Setup differences", "Delay limit: A 60 ms, B 40 ms", "How delays were spread"):
+    for frag in ("Comparison", "Change \\(B against A\\)", "RTT p99", "+38 ms", "Utility", "baseline", "Setup differences", "Delay limit: A 60 ms RTT, B 40 ms RTT", "Distribution of RTT"):
         assert frag in txt, frag
     for ids in ([gen_run(st, p99=20.0), gen_run(st, rx=8.0, p99=30.0)], [mb_run(st), mb_run(st, p99=9.0)]):
         assert build_comparison(st, ids)[:5] == b"%PDF-"
@@ -199,4 +199,4 @@ def test_report_shows_vs_baseline_under_the_verdict(st):
     a, b = trip_run(st, p99=41.0), trip_run(st, p99=79.0)
     C.set_baseline(st, a)
     txt = pdf_text(build_report(st, [a, b], "Report", pi_name="pi1"))
-    assert "vs baseline: p99 +38 ms" in txt and "This result is the baseline for this test." in txt
+    assert "vs baseline: RTT p99 +38 ms" in txt and "This result is the baseline for this test." in txt

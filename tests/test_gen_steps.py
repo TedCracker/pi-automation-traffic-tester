@@ -1,5 +1,5 @@
 """Throughput in steps (docs/SPEC.md 13.9, docs/COMPETITIVE-UI-REVIEW.md M4): the same traffic at 1/8, 1/4, 1/2, 3/4 and all of a top rate;
-a step is clean when its loss and delay are inside the test's pass limits; the result is "Clean up to N Mb/s".
+a step is clean when its loss and delay are inside the test's pass limits; the result is "Clean up to N Mbit/s offered".
 
 Pure logic is tested with made-up numbers; the real runs use 127.0.0.1 and a second Node in this process as the other Pi (no HTTP).
 A lossy link is made with the receiver-side test hook TT_GEN_TEST_DROP (only honoured with TT_TEST_HOOKS=1)."""
@@ -115,21 +115,21 @@ def test_step_is_clean_only_inside_the_loss_and_delay_limits():
     edge = GR.step_row(ph, [_got(1000, 999, 60.0)], rule, True)                      # 0.1 % lost, 60 ms: exactly on both limits = inside
     assert edge["clean"] and edge["loss_pct"] == 0.1
     lossy = GR.step_row(ph, [_got(1000, 990, 12.0)], rule, True)
-    assert not lossy["clean"] and "1 % lost (limit 0.1 %)" in lossy["why"]
+    assert not lossy["clean"] and "1 % of packets lost (limit 0.1 %)" in lossy["why"]
     slow = GR.step_row(ph, [_got(1000, 1000, 84.0)], rule, True)
-    assert not slow["clean"] and "p99 delay 84 ms (limit 60 ms)" in slow["why"]
+    assert not slow["clean"] and "p99 one-way delay 84 ms (limit 60 ms)" in slow["why"]
     unsynced = GR.step_row(ph, [_got(1000, 1000, 84.0)], rule, False)                # clocks apart: the delay cannot be judged, and is not shown
     assert unsynced["clean"] and unsynced["delay_ms"] is None
     dead = GR.step_row(ph, [_got(1000, 0)], {"max_loss_pct": None}, True)
     assert not dead["clean"] and "nothing arrived" in dead["why"]                    # even with no loss limit, a dead link is not clean
     two = GR.step_row(ph, [_got(1000, 1000, name="bulk"), _got(1000, 900, name="trip")], rule, True)
-    assert not two["clean"] and two["why"].startswith("trip: 10 % lost") and two["loss_pct"] == 5.0
+    assert not two["clean"] and two["why"].startswith("trip: 10 % of packets lost") and two["loss_pct"] == 5.0
 
 
 def test_a_step_the_pi_could_not_send_counts_for_what_was_really_sent():
     ph = {"n": 5, "of": 5, "share": 1.0, "asked_mbps": 100.0}
-    row = GR.step_row(ph, [_got(75000, 75000, dur=10, size=1000)], {"max_loss_pct": 0.1}, True)      # 60 Mb/s sent of the 100 asked
-    assert row["clean"] and row["limited"] and row["clean_mbps"] == pytest.approx(60.0) and "pi1 could only send 60 of the 100 Mb/s asked" in row["note"]
+    row = GR.step_row(ph, [_got(75000, 75000, dur=10, size=1000)], {"max_loss_pct": 0.1}, True)      # 60 Mbit/s sent of the 100 offered
+    assert row["clean"] and row["limited"] and row["clean_mbps"] == pytest.approx(60.0) and "pi1 could only send 60 of the 100 Mbit/s offered" in row["note"]
 
 
 def _rows(*clean):
@@ -142,14 +142,14 @@ ST = {"step_s": 10, "fractions": [0.125, 0.25, 0.5, 0.75, 1.0], "stop_after_fail
 
 def test_headline_is_the_highest_rate_with_every_step_below_it_clean():
     r = GR.steps_result(_rows(True, True, True, False, False), 8.0, False, None, ST, {"max_loss_pct": 0.1}, False, True)
-    assert r["headline"] == "Clean up to 4 Mb/s" and r["clean_mbps"] == 4 and r["clean_step"] == 3 and r["of"] == 5 and r["method"] == "steps"
+    assert r["headline"] == "Clean up to 4 Mbit/s offered" and r["clean_mbps"] == 4 and r["clean_step"] == 3 and r["of"] == 5 and r["method"] == "steps"
     r = GR.steps_result(_rows(True, False, True, True, True), 8.0, False, None, ST, {"max_loss_pct": 0.1}, False, True)
     assert r["clean_mbps"] == 1 and r["clean_step"] == 1                             # a clean step above a failed one does not count
     r = GR.steps_result(_rows(False, False, None, None, None), 8.0, True, None, ST, {"max_loss_pct": 0.1}, True, True)
-    assert r["clean_step"] is None and r["clean_mbps"] == 0 and r["headline"] == "No clean rate found: even 1 Mb/s was not clean"
+    assert r["clean_step"] is None and r["clean_mbps"] == 0 and r["headline"] == "No clean rate found: even 1 Mbit/s offered was not clean"
     assert r["stopped_after_fails"] and any("Stopped after 2 failed steps in a row" in n for n in r["notes"])
     r = GR.steps_result(_rows(True, True, True, True, True), 8.0, False, None, ST, {"max_loss_pct": 0.1, "max_latency_ms": 60}, False, False)
-    assert r["headline"] == "Clean up to 8 Mb/s" and any("may carry more" in n for n in r["notes"]) and any("judged on loss only" in n for n in r["notes"])
+    assert r["headline"] == "Clean up to 8 Mbit/s offered" and any("may carry more" in n for n in r["notes"]) and any("judged on loss only" in n for n in r["notes"])
     assert GR.fmt_mbps(1000) == "1000" and GR.fmt_mbps(94.26) == "94.3" and GR.fmt_mbps(0.5) == "0.5" and GR.fmt_mbps(12.0) == "12"
 
 
@@ -162,16 +162,16 @@ def test_verdict_is_about_the_clean_rate_not_about_loss_at_the_top_steps():
     v = GR.steps_verdict(_summary(_rows(True, True, True, False, False)), {"max_loss_pct": 0.1})
     assert v == {"pass": True, "reasons": []}                                        # finding where the link breaks is the result, not a failure
     v = GR.steps_verdict(_summary(_rows(True, True, True, False, False)), {"max_loss_pct": 0.1, "min_clean_mbps": 6})
-    assert not v["pass"] and v["reasons"] == ["Clean up to 4 Mb/s - at least 6 Mb/s clean is required."]
+    assert not v["pass"] and v["reasons"] == ["Clean up to 4 Mbit/s offered - at least 6 Mbit/s clean is required."]
     assert GR.steps_verdict(_summary(_rows(True, True, True, False, False)), {"max_loss_pct": 0.1, "min_clean_mbps": 4})["pass"]
     v = GR.steps_verdict(_summary(_rows(False, False, None, None, None)), {"max_loss_pct": 0.1})
-    assert not v["pass"] and "No clean rate: the lowest step (1 Mb/s) already failed - 2 % lost (limit 0.1 %)." in v["reasons"]
+    assert not v["pass"] and "No clean rate: the lowest step (1 Mbit/s offered) already failed - 2 % lost (limit 0.1 %)." in v["reasons"]
     v = GR.steps_verdict(_summary(_rows(None, None, None, None, None), stopped=True), {})
     assert not v["pass"] and "stopped before the first step ended" in v["reasons"][0]
     s = _summary(_rows(True, True, True, True, True))
     s["streams"] = [{"lat_ms": None}]
     v = GR.steps_verdict(s, {"max_loss_pct": 0.1, "max_latency_ms": 60})             # a delay limit that could not be checked never passes silently
-    assert not v["pass"] and "Delay could not be checked" in v["reasons"][0]
+    assert not v["pass"] and "One-way delay could not be checked" in v["reasons"][0]
 
 
 # ---------------------------------------------------------------- real runs on 127.0.0.1
@@ -185,7 +185,7 @@ def test_five_steps_on_a_clean_link_each_with_its_own_exact_counts():
     for r in sp["rows"]:
         assert r["sent_mbps"] == pytest.approx(r["asked_mbps"], rel=0.12) and r["got_mbps"] == pytest.approx(r["sent_mbps"], rel=0.02)
         assert r["delay_ms"] is not None and r["delay_pct"] == 99 and r["duration_s"] == pytest.approx(1.0, abs=0.15)
-    assert sp["headline"] == "Clean up to 4 Mb/s" and sp["clean_mbps"] == 4 and sp["clean_step"] == 5
+    assert sp["headline"] == "Clean up to 4 Mbit/s offered" and sp["clean_mbps"] == 4 and sp["clean_step"] == 5
     assert s["verdict"]["pass"] and s["verdict"]["reasons"] == []
     # the other Pi listened to every step from the start and was told to send nothing; this Pi sent one step at a time
     assert b.calls[0] == ("rx", [0, 1, 2, 3, 4]) and [c[0] for c in b.calls] == ["rx", "stop"]
@@ -194,13 +194,13 @@ def test_five_steps_on_a_clean_link_each_with_its_own_exact_counts():
     assert 1.5 < s["totals"]["tx_mbps"] < 2.6 and s["pairs"][0]["tx_mbps"] == pytest.approx(s["totals"]["tx_mbps"], rel=0.01)
     # live: the progress line and the table filling as steps finish
     texts = [e["step"]["text"] for e in events if e.get("ev") == "gstate" and e.get("step")]
-    assert "Step 1 of 5 · 0.5 Mb/s" in texts and "Step 3 of 5 · 2 Mb/s" in texts and "Step 5 of 5 · 4 Mb/s" in texts
+    assert "Step 1 of 5 · 0.5 Mbit/s offered" in texts and "Step 3 of 5 · 2 Mbit/s offered" in texts and "Step 5 of 5 · 4 Mbit/s offered" in texts
     seen = [len(e["steps"]["rows"]) for e in events if e.get("ev") == "gstate"]
     assert seen == sorted(seen) and seen[-1] == 5 and 2 in seen
     started = next(e for e in events if e["ev"] == "started")
     assert started["steps"]["of"] == 5 and started["total_s"] == pytest.approx(run.total_s) and 5 * 1 < run.total_s < 5 * 1 + 12
     done = events[-1]
-    assert done["ev"] == "done" and done["summary"]["steps"]["headline"] == "Clean up to 4 Mb/s"
+    assert done["ev"] == "done" and done["summary"]["steps"]["headline"] == "Clean up to 4 Mbit/s offered"
 
 
 def test_a_lossy_top_step_is_marked_failed_and_clean_up_to_is_the_last_clean_rate(monkeypatch):
@@ -209,12 +209,12 @@ def test_a_lossy_top_step_is_marked_failed_and_clean_up_to_is_the_last_clean_rat
     assert run.status == "finished", s
     rows = s["steps"]["rows"]
     assert [r["clean"] for r in rows] == [True, True, True, True, False]
-    assert rows[4]["loss_pct"] == pytest.approx(5.0, abs=0.3) and "% lost (limit 0.5 %)" in rows[4]["why"]
-    assert s["steps"]["headline"] == "Clean up to 3 Mb/s" and s["steps"]["clean_mbps"] == 3 and s["steps"]["clean_step"] == 4
+    assert rows[4]["loss_pct"] == pytest.approx(5.0, abs=0.3) and "% of packets lost (limit 0.5 %)" in rows[4]["why"]
+    assert s["steps"]["headline"] == "Clean up to 3 Mbit/s offered" and s["steps"]["clean_mbps"] == 3 and s["steps"]["clean_step"] == 4
     assert s["verdict"]["pass"]                                                       # no "needs at least" rule: the clean rate is the result
     monkeypatch.setenv("TT_GEN_TEST_DROP", "4:20")
     run, s, _ = go(step_profile({"top_mbps": 4}, rule={"max_loss_pct": 0.5, "min_clean_mbps": 3.5}))
-    assert not s["verdict"]["pass"] and s["verdict"]["reasons"] == ["Clean up to 3 Mb/s - at least 3.5 Mb/s clean is required."]
+    assert not s["verdict"]["pass"] and s["verdict"]["reasons"] == ["Clean up to 3 Mbit/s offered - at least 3.5 Mbit/s clean is required."]
 
 
 def test_stops_after_two_failed_steps_in_a_row_and_does_not_send_the_rest(monkeypatch):
@@ -225,7 +225,7 @@ def test_stops_after_two_failed_steps_in_a_row_and_does_not_send_the_rest(monkey
     rows = s["steps"]["rows"]
     assert [r["clean"] for r in rows] == [True, False, False, None, None] and [r["state"] for r in rows] == ["done", "done", "done", "skipped", "skipped"]
     assert rows[3]["asked_mbps"] == 3.0 and rows[3]["why"] == "not run"
-    assert s["steps"]["stopped_after_fails"] and s["steps"]["headline"] == "Clean up to 0.5 Mb/s"
+    assert s["steps"]["stopped_after_fails"] and s["steps"]["headline"] == "Clean up to 0.5 Mbit/s offered"
     assert [x["name"] for x in s["streams"]] == ["Step 1", "Step 2", "Step 3"]        # nothing was sent for steps 4 and 5
     assert run.total_s > 5 and sum(1 for e in events if e.get("ev") == "gstate") < 2 * (3 * (1 + 2.2)) + 6
 
@@ -280,7 +280,7 @@ def test_stop_during_a_step_keeps_the_finished_steps_and_does_not_judge_the_cut_
     rows = s["steps"]["rows"]
     assert rows[0]["clean"] is True and rows[1]["state"] == "stopped" and rows[1]["clean"] is None and rows[1]["tx_pkts"] > 0
     assert [r["state"] for r in rows[2:]] == ["skipped"] * 3 and s["stopped_early"]
-    assert s["steps"]["headline"] == "Clean up to 0.5 Mb/s" and not a.busy() and not b.node.busy()
+    assert s["steps"]["headline"] == "Clean up to 0.5 Mbit/s offered" and not a.busy() and not b.node.busy()
 
 
 def test_an_older_pi_is_refused_with_a_plain_sentence_before_anything_is_sent():

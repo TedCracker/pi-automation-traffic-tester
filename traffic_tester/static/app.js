@@ -48,7 +48,7 @@ export async function show(t, opts = {}) {
     if (t === 'home') await renderHome(root, show);
     else if (t === 'tests') {
       const r = S.status.run;                                                                 // a trip test started elsewhere (or just now) that the live connection has not told us about yet
-      if (r.running && r.kind !== 'generator' && r.kind !== 'sniffer' && !S.live.running) await pullLive();
+      if (r.running && r.kind !== 'generator' && r.kind !== 'sniffer' && (!S.live.running || (S.live.runId !== r.run_id && !(S.live.runIds || []).includes(r.run_id)))) await pullLive();   // also when the live connection already announced a NEW test: its limit and settings come with the pull
       const trip = runKind() === 'trip';
       const tsOn = r.running ? !!r.testset : (S.live.done && S.showDone && isTestset(S.live.profile));      // a test set: the page is the table of applications (setup, run and result are one screen)
       if (await wantsBaseline()) { setScreen('setup', 'tests'); await renderBaseline(root, show); }       // the Ethernet + serial baseline set: its own page while open or running

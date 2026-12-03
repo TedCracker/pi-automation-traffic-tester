@@ -102,7 +102,7 @@ def test_a_missed_target_fails_with_a_plain_reason():
     p = tsprof(("trip",), dur=2, targets={"trip": {"min_throughput_mbps": 50.0, "max_loss_pct": 5}})
     run, ev, s = go(p)
     assert s["verdict"]["pass"] is False
-    assert any("at least 50 Mb/s" in r for r in s["verdict"]["reasons"])
+    assert any("at least 50 Mbit/s" in r for r in s["verdict"]["reasons"])
     assert [x["kind"] for x in s["testset"]["steps"]] == ["together"]          # one application: no 'alone' step
 
 

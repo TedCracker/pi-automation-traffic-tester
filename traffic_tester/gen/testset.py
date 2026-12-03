@@ -41,46 +41,46 @@ def judge(name: str, m: dict, tg: dict) -> List[dict]:
     ml = tg.get("max_loss_pct")
     if ml is not None:
         v = m["loss_pct"]
-        out.append({"key": "loss", "label": "Loss", "limit": ml, "value": v, "unit": "%", "pass": v <= ml, "margin": round(ml - v, 4), "dir": "max",
-                    "text": f"{name}: {v:g} % of packets were lost - the limit is {ml:g} %."})
+        out.append({"key": "loss", "label": "Packet loss", "limit": ml, "value": v, "unit": "%", "pass": v <= ml, "margin": round(ml - v, 4), "dir": "max",
+                    "text": f"{name}: packet loss ratio {v:g} % (packets lost / packets sent) - the limit is {ml:g} %."})
     mlat = tg.get("max_latency_ms")
     if mlat is not None and tg.get("latency_basis") == "half_rtt":
         pc = tg.get("latency_percentile") or 99
         key = "max" if pc == 100 else f"p{pc}"
         v = R.half_rtt(m, key)
-        label = f"One-way est. (RTT/2) {key}"
+        label = f"One-way delay, est. (RTT/2), {key}"
         out.append({"key": "latency", "label": label, "limit": mlat, "value": v, "unit": "ms", "pass": None if v is None else v <= mlat,
                     "margin": None if v is None else round(mlat - v, 3), "dir": "max",
-                    "text": f"{name}: the one-way estimate could not be checked because no round-trip probe came back." if v is None else
-                            f"{name}: one-way estimate (round trip / 2) {key} was {v:g} ms - the limit is {mlat:g} ms."})
+                    "text": f"{name}: the one-way delay estimate (RTT/2) could not be checked because no round-trip probe came back." if v is None else
+                            f"{name}: one-way delay, estimated as RTT/2, {key} was {v:g} ms - the limit is {mlat:g} ms."})
     elif mlat is not None:
         pc = tg.get("latency_percentile") or 99
         key = "max" if pc == 100 else f"p{pc}"
         v = (m.get("lat_ms") or {}).get(key)
-        label = "Slowest packet" if key == "max" else f"Latency p{pc}"
+        label = "One-way delay, max (slowest packet)" if key == "max" else f"One-way delay {key}"
         if v is None:
             out.append({"key": "latency", "label": label, "limit": mlat, "value": None, "unit": "ms", "pass": None, "margin": None, "dir": "max",
-                        "text": f"{name}: delay could not be checked because the two Pis' clocks are not synced."})
+                        "text": f"{name}: one-way delay could not be checked because the two Pis' clocks are not synced."})
         else:
             out.append({"key": "latency", "label": label, "limit": mlat, "value": v, "unit": "ms", "pass": v <= mlat, "margin": round(mlat - v, 3), "dir": "max",
-                        "text": f"{name}: {'the slowest packet' if key == 'max' else f'{pc} % of packets'} arrived within {v:g} ms - the limit is {mlat:g} ms."})
+                        "text": f"{name}: one-way delay {'max (slowest packet)' if key == 'max' else key} was {v:g} ms - the limit is {mlat:g} ms."})
     mj = tg.get("max_jitter_ms")
     if mj is not None and m.get("jitter_ms") is not None:
         v = m["jitter_ms"]
-        out.append({"key": "jitter", "label": "Jitter", "limit": mj, "value": v, "unit": "ms", "pass": v <= mj, "margin": round(mj - v, 3), "dir": "max",
-                    "text": f"{name}: jitter was {v:g} ms - the limit is {mj:g} ms."})
+        out.append({"key": "jitter", "label": "Jitter (RFC 3550)", "limit": mj, "value": v, "unit": "ms", "pass": v <= mj, "margin": round(mj - v, 3), "dir": "max",
+                    "text": f"{name}: jitter (RFC 3550) was {v:g} ms - the limit is {mj:g} ms."})
     mt = tg.get("min_throughput_mbps")
     if mt:
         v = m["rx_mbps"]
-        out.append({"key": "throughput", "label": "Throughput", "limit": mt, "value": v, "unit": "Mb/s", "pass": v >= mt, "margin": round(v - mt, 3), "dir": "min",
-                    "text": f"{name}: it carried {v:g} Mb/s - at least {mt:g} Mb/s is required."})
+        out.append({"key": "throughput", "label": "Received throughput", "limit": mt, "value": v, "unit": "Mbit/s", "pass": v >= mt, "margin": round(v - mt, 3), "dir": "min",
+                    "text": f"{name}: throughput (received) was {v:g} Mbit/s - at least {mt:g} Mbit/s is required."})
     ma = tg.get("min_availability_pct")
     if ma is not None:
         v = (m.get("avail") or {}).get("availability_pct")
         out.append({"key": "availability", "label": "Availability", "limit": ma, "value": v, "unit": "%", "pass": None if v is None else v >= ma,
                     "margin": None if v is None else round(v - ma, 5), "dir": "min",
                     "text": f"{name}: availability could not be checked (a Pi runs an older version, or nothing was sent)." if v is None else
-                            f"{name}: availability was {v:g} % - at least {ma:g} % is required."})
+                            f"{name}: availability was {v:g} % of the test time - at least {ma:g} % is required."})
     mo = tg.get("max_outage_ms")
     if mo is not None:
         o = m.get("outages")
@@ -88,7 +88,7 @@ def judge(name: str, m: dict, tg: dict) -> List[dict]:
         out.append({"key": "outage", "label": "Longest outage", "limit": mo, "value": v, "unit": "ms", "pass": None if v is None else v <= mo,
                     "margin": None if v is None else round(mo - v, 1), "dir": "max",
                     "text": f"{name}: outages could not be checked (a Pi runs an older version)." if v is None else
-                            f"{name}: the longest outage was {v:g} ms - the limit (maximum recovery time) is {mo:g} ms."})
+                            f"{name}: the longest outage (no packet arrived) was {v:g} ms - the limit (maximum recovery time) is {mo:g} ms."})
     return out
 
 
@@ -134,7 +134,7 @@ class TestSetRun:
                 steps.append({"kind": "alone", "label": f"Alone · {self.orig[k]['name']}", "apps": [k], "dur": ts["alone_s"]})
         steps.append({"kind": "together", "label": "All together", "apps": list(range(n)), "dur": float(self.cfg["duration_s"])})
         if ts["fill"]:
-            steps.append({"kind": "fill", "label": f"All together + fill {ts['fill_mbps']:g} Mb/s", "apps": list(range(n)) + [n], "dur": ts["fill_s"]})
+            steps.append({"kind": "fill", "label": f"All together + fill {ts['fill_mbps']:g} Mbit/s", "apps": list(range(n)) + [n], "dur": ts["fill_s"]})
         for k, s in enumerate(steps):
             s["n"], s["of"] = k + 1, len(steps)
         return steps

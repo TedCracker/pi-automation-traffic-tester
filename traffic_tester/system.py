@@ -419,7 +419,7 @@ def test_ports(client_ip: Optional[str] = None) -> List[dict]:
         else:
             bits.append("link up" if link else "no link")
             if link and speed:
-                bits.append(f"{speed / 1000:g} Gb/s" if speed >= 1000 else f"{speed} Mb/s")
+                bits.append(f"{speed / 1000:g} Gbit/s" if speed >= 1000 else f"{speed} Mbit/s")
         if ip:
             bits.append(ip)
         elif link:

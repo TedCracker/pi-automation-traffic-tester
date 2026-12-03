@@ -54,6 +54,7 @@ def main():
             ctx = br.new_context(viewport={"width": w, "height": h}); pg = ctx.new_page(); errs = []
             pg.on("pageerror", lambda e: errs.append(str(e)))
             pg.on("console", lambda m: errs.append(m.text) if m.type == "error" and "404" not in m.text else None)
+            pg.on("response", lambda r: errs.append(f"HTTP {r.status} {r.request.method} {r.url}") if r.status == 422 else None)      # name the request behind a 422 console line
             pg.goto(f"http://127.0.0.1:{A}/"); pg.wait_for_selector("[data-testid=home-links]", timeout=15000)
             pg.locator("[data-tab=tests]:visible").first.click(); pg.wait_for_selector("[data-testid=tests-group-fan]", timeout=10000); time.sleep(0.5)
             # ---- the list in groups

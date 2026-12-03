@@ -17,8 +17,8 @@ export function lampList() {
     : { key: 'peer', name: 'PEER', level: 'bad', value: peers[0].name, text: `${peers[0].name} does not answer. Check its power and the cable, or its address in Setup.`, fix: { label: 'Open Pis in Setup', hash: 'config/pis' } });
   // CLK: the clocks agree (one-way times are only valid then)
   const c = st.clock || {};
-  out.push(c.synced ? { key: 'clk', name: 'CLK', level: 'ok', value: c.offset_ms != null ? `±${Math.abs(c.offset_ms).toFixed(1)} ms` : 'synced', text: 'The clock is in sync, so one-way times are valid.' }
-    : { key: 'clk', name: 'CLK', level: 'warn', value: 'not synced', text: 'The clock is not in sync with the other Pi, so one-way times are not valid (round trip still is).', fix: { label: 'Open Time in Setup', hash: 'config/time' } });
+  out.push(c.synced ? { key: 'clk', name: 'CLK', level: 'ok', value: c.offset_ms != null ? `±${Math.abs(c.offset_ms).toFixed(1)} ms` : 'synced', text: c.offset_ms != null ? `This Pi's clock is synced to its time source (offset ±${Math.abs(c.offset_ms).toFixed(1)} ms). One-way delay can be measured; its accuracy is limited by the clock offset between the Pis. RTT needs no sync.` : 'This Pi\'s clock is synced to its time source. One-way delay can be measured; its accuracy is limited by the clock offset between the Pis. RTT needs no sync.' }
+    : { key: 'clk', name: 'CLK', level: 'warn', value: 'not synced', text: 'This Pi\'s clock is not synced to a time source, so one-way delay cannot be measured (RTT still can).', fix: { label: 'Open Time in Setup', hash: 'config/time' } });
   // ETH / SER: the test ports
   const ports = data.ports, eth = ports.filter(p => p.kind === 'eth' || p.kind === 'usb_eth'), ethUp = eth.filter(p => p.link), ser = ports.filter(p => p.kind === 'serial');
   out.push(!eth.length ? { key: 'eth', name: 'ETH', level: 'off', value: 'none', text: 'No Ethernet port found.' }

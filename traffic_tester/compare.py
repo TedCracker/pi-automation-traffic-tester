@@ -72,8 +72,23 @@ def has_numbers(r: dict) -> bool:
     return bool(s.get("rtt_ms")) and s.get("sent") is not None
 
 
+def _trip_up(s: dict) -> bool:
+    """True when the trip test was judged on the one-way delay (sender to receiver, synced clocks): its delay numbers are one-way, not RTT."""
+    return s.get("basis") == "up" and bool(s.get("up_ms"))
+
+
 def _trip_stats(s: dict) -> dict:
-    return (s.get("up_ms") if s.get("basis") == "up" and s.get("up_ms") else s.get("rtt_ms")) or {}
+    return (s.get("up_ms") if _trip_up(s) else s.get("rtt_ms")) or {}
+
+
+def _quantity(r: dict) -> str:
+    """What the delay numbers of a result are, as a short label: 'RTT', 'one-way delay' or 'bit transfer time' (Mirrored Bits)."""
+    k, s = kind_of(r), r.get("summary") or {}
+    if k == "generator":
+        return "one-way delay"
+    if k == "mirrored":
+        return "bit transfer time"
+    return "one-way delay" if _trip_up(s) else "RTT"
 
 
 def headline(r: dict) -> List[tuple]:
@@ -84,33 +99,35 @@ def headline(r: dict) -> List[tuple]:
         lat = t.get("lat_ms") or {}
         jit = [x.get("jitter_ms") for x in s.get("streams") or [] if x.get("jitter_ms") is not None]
         av = t.get("avail") or {}
-        return [("rx_mbps", "Received", "Mb/s", t.get("rx_mbps"), "higher"), ("tx_mbps", "Sent", "Mb/s", t.get("tx_mbps"), None),
-                ("loss", "Lost", "%", t.get("loss_pct"), "lower"), ("p50", "Delay, typical (p50)", "ms", lat.get("p50"), "lower"),
-                ("p99", "Delay, slowest 1 % (p99)", "ms", lat.get("p99"), "lower"), ("jitter", "Jitter", "ms", max(jit) if jit else None, "lower"),
+        return [("rx_mbps", "Received (throughput)", "Mbit/s", t.get("rx_mbps"), "higher"), ("tx_mbps", "Sent (offered load)", "Mbit/s", t.get("tx_mbps"), None),
+                ("loss", "Packet loss (of packets sent)", "%", t.get("loss_pct"), "lower"), ("p50", "One-way delay p50", "ms", lat.get("p50"), "lower"),
+                ("p99", "One-way delay p99", "ms", lat.get("p99"), "lower"), ("jitter", "Jitter (RFC 3550, worst stream)", "ms", max(jit) if jit else None, "lower"),
                 ("sent", "Packets sent", "", t.get("tx_pkts"), None),
-                ("avail", "Availability", "%", av.get("availability_pct"), "higher"), ("es", "Errored seconds", "", av.get("es"), "lower"),
+                ("avail", "Availability (% of time)", "%", av.get("availability_pct"), "higher"), ("es", "Errored seconds", "", av.get("es"), "lower"),
                 ("ses", "Severely errored seconds", "", av.get("ses"), "lower"), ("uas", "Unavailable seconds", "", av.get("uas"), "lower"),
-                ("lostrun", "Longest run of lost packets", "", av.get("longest_loss_pkts"), "lower"), ("outages", "Outages", "", av.get("outages"), "lower"),
+                ("lostrun", "Longest run of lost packets", "", av.get("longest_loss_pkts"), "lower"), ("outages", "Outage count", "", av.get("outages"), "lower"),
                 ("outage", "Longest outage", "ms", av.get("max_outage_ms"), "lower")]
     m = s.get("mirrored") or {}
     if k == "mirrored" and m.get("emulator"):
         t, e, rej = m.get("transfer") or {}, m.get("rtt") or {}, m.get("rejects") or {}
-        return [("p50", "Bit transfer time, typical (p50)", "ms", t.get("p50"), "lower"), ("p99", "Bit transfer time, slowest 1 % (p99)", "ms", t.get("p99"), "lower"),
-                ("max", "Bit transfer time, slowest", "ms", t.get("max"), "lower"), ("echo_p99", "Round trip of the echo bit (p99)", "ms", e.get("p99"), "lower"),
-                ("avail", "ROK availability", "%", m.get("availability_pct"), "higher"), ("outage", "Longest outage", "ms", m.get("longest_outage_ms"), "lower"),
+        bt = "Bit transfer time" + (" (one-way)" if t.get("basis") == "one_way" else " (≈ RTT/2)")      # measured one way (synced clocks) or estimated as half the echo round trip
+        return [("p50", f"{bt} p50", "ms", t.get("p50"), "lower"), ("p99", f"{bt} p99", "ms", t.get("p99"), "lower"),
+                ("max", f"{bt} max", "ms", t.get("max"), "lower"), ("echo_p99", "RTT p99 (frame echo)" if m.get("frame_mode") else "RTT p99 (echo bit)", "ms", e.get("p99"), "lower"),
+                ("avail", "Channel availability (ROK = 1)", "%", m.get("availability_pct"), "higher"), ("outage", "Longest outage (ROK = 0)", "ms", m.get("longest_outage_ms"), "lower"),
                 ("rok_drops", "ROK drops", "", m.get("rok_drops"), "lower"), ("rejected", "Rejected messages", "", sum(int(v or 0) for v in rej.values()), "lower"),
                 ("rbad", "RBAD events", "", m.get("rbad_events"), "lower"), ("cbad", "CBAD events", "", m.get("cbad_events"), "lower"),
-                ("alarms", "Echo alarms", "", e.get("alarm_events"), "lower")]
+                ("alarms", "RTT alarm events", "", e.get("alarm_events"), "lower")]
     rt = _trip_stats(s)
-    return [("p50", "Typical (p50)", "ms", rt.get("p50"), "lower"), ("p95", "p95", "ms", rt.get("p95"), "lower"),
-            ("p99", "Slowest 1 % (p99)", "ms", rt.get("p99"), "lower"), ("max", "Slowest", "ms", rt.get("max"), "lower"),
-            ("jitter", "Jitter", "ms", s.get("jitter_ms"), "lower"), ("loss", "Lost", "%", s.get("loss_pct"), "lower"),
-            ("over", "Over the limit", "%", s.get("over_threshold_pct"), "lower"), ("sent", "Messages sent", "", s.get("sent"), None)]
+    q = "One-way delay" if _trip_up(s) else "RTT"                 # the delay numbers are one-way (sender to receiver) when the test was judged on it, else round-trip time
+    return [("p50", f"{q} p50", "ms", rt.get("p50"), "lower"), ("p95", f"{q} p95", "ms", rt.get("p95"), "lower"),
+            ("p99", f"{q} p99", "ms", rt.get("p99"), "lower"), ("max", f"{q} max", "ms", rt.get("max"), "lower"),
+            ("jitter", "Jitter (mean |ΔRTT|)", "ms", s.get("jitter_ms"), "lower"), ("loss", "Lost messages (of messages sent)", "%", s.get("loss_pct"), "lower"),
+            ("over", f"Late messages ({'one-way' if _trip_up(s) else 'RTT'} over the limit, of sent)", "%", s.get("over_threshold_pct"), "lower"), ("sent", "Messages sent", "", s.get("sent"), None)]
 
 
 def _tol(unit: str, a: float) -> float:
     """Differences smaller than this read as 'the same' (measurement noise, rounding)."""
-    floor = {"ms": 0.05, "%": 0.005, "Mb/s": 0.01}.get(unit, 0.0)
+    floor = {"ms": 0.05, "%": 0.005, "Mbit/s": 0.01}.get(unit, 0.0)
     if unit == "%":                                      # 99.9 % against 99.5 % availability is a real difference: the share that is MISSING counts
         return max(floor, min(abs(a), abs(100.0 - abs(a))) * 0.02)
     return max(floor, abs(a) * 0.02) if unit else 0.0
@@ -159,7 +176,7 @@ def _dur(s) -> str:
 
 
 def _rate_words(rate: dict) -> str:
-    for key, unit in (("mbps", "Mb/s"), ("kbps", "kb/s"), ("pps", "packets/s")):
+    for key, unit in (("mbps", "Mbit/s"), ("kbps", "kbit/s"), ("pps", "packets/s")):
         if rate.get(key):
             return f"{rate[key]:g} {unit}"
     return "as fast as possible" if rate.get("max") or rate.get("mode") == "max" else ""
@@ -185,17 +202,18 @@ def setup_of(r: dict) -> Dict[str, str]:
         out["Traffic"] = "; ".join(desc)
         out["Length"] = _dur(g.get("duration_s"))
         rule = g.get("rule") or {}
-        lim = [f"loss ≤ {rule['max_loss_pct']:g} %"] if rule.get("max_loss_pct") is not None else []
+        lim = [f"packet loss ≤ {rule['max_loss_pct']:g} % of sent"] if rule.get("max_loss_pct") is not None else []
         if rule.get("max_latency_ms"):
-            lim.append(f"delay p{rule.get('latency_percentile', 99)} ≤ {rule['max_latency_ms']:g} ms")
+            est = " (RTT/2 estimate)" if rule.get("latency_basis") == "half_rtt" else ""
+            lim.append(f"one-way delay{est} p{rule.get('latency_percentile', 99)} ≤ {rule['max_latency_ms']:g} ms")
         if rule.get("min_availability_pct") is not None:
             lim.append(f"available at least {rule['min_availability_pct']:g} %")
         if rule.get("max_outage_ms") is not None:
             lim.append(f"longest outage ≤ {rule['max_outage_ms']:g} ms")
         if rule.get("max_jitter_ms"):
-            lim.append(f"jitter ≤ {rule['max_jitter_ms']:g} ms")
+            lim.append(f"jitter (RFC 3550) ≤ {rule['max_jitter_ms']:g} ms")
         if rule.get("min_throughput_mbps"):
-            lim.append(f"at least {rule['min_throughput_mbps']:g} Mb/s")
+            lim.append(f"received at least {rule['min_throughput_mbps']:g} Mbit/s")
         out["Pass rule"] = ", ".join(lim) or "none"
     else:
         t = p.get("transport") or r.get("transport") or ""
@@ -217,14 +235,17 @@ def setup_of(r: dict) -> Dict[str, str]:
                 out["Speed"] = f"{mb.get('rate_baud')} baud"
             out["Test bit every"] = f"{mb.get('trip_every_s'):g} s" if mb.get("trip_every_s") is not None else ""
         else:
-            out["Message every"] = f"{p.get('interval_ms'):g} ms" if p.get("interval_ms") is not None else ""
+            out["Send interval"] = f"{p.get('interval_ms'):g} ms" if p.get("interval_ms") is not None else ""
             out["Message size"] = "40 bytes (with timestamps)" if p.get("frame") == "extended" else "7 bytes"
             out["Quiet gaps"] = ", ".join(_dur(g) for g in p.get("idle_gaps_s") or []) or "none"
-            out["Background load"] = f"{p.get('load_mbps'):g} Mb/s" if p.get("load_mbps") else "none"
+            out["Background load"] = f"{p.get('load_mbps'):g} Mbit/s" if p.get("load_mbps") else "none"
         out["Length"] = _dur(p.get("duration_s"))
-        out["Delay limit"] = f"{p.get('threshold_ms'):g} ms" if p.get("threshold_ms") is not None else ""
+        up = _trip_up(s)
+        what = "one-way delay" if up else "RTT"                     # the limit is held against the one-way delay (synced clocks) or the round-trip time
+        out["Judged on"] = "one-way delay (synced clocks)" if up else "round-trip time (RTT)"
+        out["Delay limit"] = f"{p.get('threshold_ms'):g} ms {what}" if p.get("threshold_ms") is not None else ""
         rule = p.get("rule") or {}
-        out["Pass rule"] = f"p{rule.get('percentile', 99)}, loss ≤ {rule.get('max_loss_pct', 0):g} %"
+        out["Pass rule"] = f"p{rule.get('percentile', 99)} {what}, message loss ≤ {rule.get('max_loss_pct', 0):g} % of sent"
         out["Bad-link simulation"] = p.get("impairment") or "none"
         pth = s.get("path") or {}
         out["Path"] = f"Wi-Fi ({pth.get('interface')})" if pth.get("kind") == "wifi" else "not Wi-Fi"
@@ -232,15 +253,15 @@ def setup_of(r: dict) -> Dict[str, str]:
 
 
 # ---------------------------------------------------------------- the one sentence
-_WORDS = {  # key -> (subject, more, less, how the best one is called)
-    "trip": ("p99", "slowest 1 % of messages took", "longer", "shorter", "fastest"),
-    "mirrored": ("p99", "slowest 1 % of bit changes took", "longer to cross", "less time to cross", "fastest"),
+_WORDS = {  # kind -> (key, subject, more, less, how the best one is called); {q} = what the delay is (RTT, one-way delay, bit transfer time)
+    "trip": ("p99", "{q} p99", "higher", "lower", "fastest"),
+    "mirrored": ("p99", "{q} p99", "higher", "lower", "fastest"),
     "generator": ("rx_mbps", "", "", "", "highest"),
 }
 
 
 def _loss_part(kind: str, vals: list, letters: list) -> str:
-    key, word = ("avail", "ROK availability") if kind == "mirrored" else ("loss", "loss")
+    key, word = ("avail", "channel availability") if kind == "mirrored" else ("loss", "packet loss" if kind == "generator" else "message loss")
     xs = [v.get(key) for v in vals]
     if any(x is None for x in xs):
         return ""
@@ -249,17 +270,19 @@ def _loss_part(kind: str, vals: list, letters: list) -> str:
         if c["state"] == "same":
             return f"{word} was the same ({fmt(xs[0], '%')})"
         if kind == "mirrored":
-            return f"{letters[1]}'s ROK availability was {'higher' if c['state'] == 'more' else 'lower'} ({fmt(xs[1], '%')} against {fmt(xs[0], '%')})"
-        return f"{letters[1]} lost {'more' if c['state'] == 'more' else 'less'} ({fmt(xs[1], '%')} against {fmt(xs[0], '%')})"
+            return f"{letters[1]}'s channel availability was {'higher' if c['state'] == 'more' else 'lower'} ({fmt(xs[1], '%')} against {fmt(xs[0], '%')})"
+        return f"{letters[1]} lost {'more' if c['state'] == 'more' else 'less'} ({fmt(xs[1], '%')} against {fmt(xs[0], '%')} of {'packets' if kind == 'generator' else 'messages'} sent)"
     if max(xs) - min(xs) <= _tol("%", xs[0]):
         return f"{word} was the same in all ({fmt(xs[0], '%')})"
     return f"{word}: " + ", ".join(f"{l} {fmt(x, '%')}" for l, x in zip(letters, xs))
 
 
-def sentence(kind: str, vals: List[dict], letters: List[str]) -> str:
+def sentence(kind: str, vals: List[dict], letters: List[str], q: str = "RTT") -> str:
+    """q = what the delay numbers are: 'RTT', 'one-way delay' or 'bit transfer time' (see _quantity)."""
     key, subj, more, less, best = _WORDS[kind]
+    subj = subj.format(q=q)
     xs = [v.get(key) for v in vals]
-    unit = "Mb/s" if kind == "generator" else "ms"
+    unit = "Mbit/s" if kind == "generator" else "ms"
     if any(x is None for x in xs):
         key2 = "loss"
         ys = [v.get(key2) for v in vals]
@@ -273,17 +296,16 @@ def sentence(kind: str, vals: List[dict], letters: List[str]) -> str:
             first = (f"{A} and {B} carried about the same ({fmt(xs[0], unit)} and {fmt(xs[1], unit)} received)" if c["state"] == "same"
                      else f"{B} carried {fmt(abs(c['abs']), unit)} {'more' if c['state'] == 'more' else 'less'} than {A} ({fmt(xs[1], unit)} against {fmt(xs[0], unit)} received)")
         elif c["state"] == "same":
-            first = f"{A} and {B} were about the same: the {subj.replace(' took', '')} took {fmt(xs[0], unit)} and {fmt(xs[1], unit)}"
+            first = f"{A} and {B} were about the same: {subj} was {fmt(xs[0], unit)} and {fmt(xs[1], unit)}"
         else:
-            first = f"{B}'s {subj} {fmt(abs(c['abs']), unit)} {more if c['state'] == 'more' else less} than {A}'s ({fmt(xs[1], unit)} against {fmt(xs[0], unit)})"
+            first = f"{B}'s {subj} was {fmt(abs(c['abs']), unit)} {more if c['state'] == 'more' else less} than {A}'s ({fmt(xs[1], unit)} against {fmt(xs[0], unit)})"
         t0, t1 = vals[0].get("p50"), vals[1].get("p50")
         tc = _change(t0, t1, unit, None) if kind != "generator" else None
         if tc and tc["state"] != "same":                        # "the radio adds about 16 ms to a typical message"
-            what = "bit change" if kind == "mirrored" else "message"
-            first = (f"A typical {what} took {fmt(abs(tc['abs']), unit)} {'longer' if tc['state'] == 'more' else 'less'} in {B} than in {A} "
+            first = (f"{q} p50 was {fmt(abs(tc['abs']), unit)} {'higher' if tc['state'] == 'more' else 'lower'} in {B} than in {A} "
                      f"({fmt(t1, unit)} against {fmt(t0, unit)}); {first}")
     else:
-        label = "Received" if kind == "generator" else ("Slowest 1 % of bit changes (p99)" if kind == "mirrored" else "Slowest 1 % of messages (p99)")
+        label = "Received throughput" if kind == "generator" else subj
         pick = max if kind == "generator" else min
         bi = xs.index(pick(xs))
         spread = max(xs) - min(xs) <= _tol(unit, xs[0])
@@ -331,8 +353,11 @@ def _hist_chart(store, runs: List[dict], letters: List[str]) -> Optional[dict]:
             run += c - (over if i == BINS - 1 else 0)
             cum.append(round(100.0 * run / len(d), 3) if d else 0.0)
         series.append({"letter": l, "n": len(d), "pct": pct, "cum": cum})
-    return {"type": "hist", "title": "How delays were spread", "unit": "ms", "edges": [round(i * bw, 4) for i in range(BINS + 1)], "series": series,
-            "limit_ms": limit, "note": "Each line shows the share of messages that were at least that fast. A line that climbs early and steeply is a fast, steady link."}
+    ups = {(r.get("summary") or {}).get("basis") == "up" for r in runs}
+    what = "one-way delay" if ups == {True} else "RTT" if ups == {False} else "delay (RTT or one-way)"
+    return {"type": "hist", "title": f"Distribution of {what}", "unit": "ms", "xlabel": f"{what[0].upper() + what[1:]}, ms", "limit_label": "one-way" if ups == {True} else "RTT" if ups == {False} else "",
+            "edges": [round(i * bw, 4) for i in range(BINS + 1)], "series": series,
+            "limit_ms": limit, "note": "Each line is the cumulative share of replies received with a delay at or below that value (lost messages are not included). A line that climbs early and steeply is a fast, steady link."}
 
 
 def _lines_chart(store, runs: List[dict], letters: List[str]) -> Optional[dict]:
@@ -349,13 +374,18 @@ def _lines_chart(store, runs: List[dict], letters: List[str]) -> Optional[dict]:
                        "lat_ms": [round(sum(by[t]["lat"]) / len(by[t]["lat"]), 3) if by[t]["lat"] else None for t in ts]})
     if not any(s["t"] for s in series):
         return None
-    return {"type": "lines", "title": "Throughput and delay per second", "series": series,
-            "note": "Each test starts at 0 s. Top: received Mb/s per second. Below: average one-way delay per second (only when the clocks were synced)."}
+    return {"type": "lines", "title": "Received throughput and one-way delay per second", "series": series,
+            "note": "Each test starts at 0 s. Top: received throughput in Mbit/s per second. Below: mean one-way delay in each second (only when the clocks were synced)."}
 
 
 # ---------------------------------------------------------------- compare
 class CompareError(ValueError):
     pass
+
+
+def _compare_q(runs: List[dict]) -> str:
+    qs = {_quantity(r) for r in runs}
+    return qs.pop() if len(qs) == 1 else "delay (RTT or one-way)"
 
 
 def compare(store, run_ids: List[int]) -> dict:
@@ -401,7 +431,7 @@ def compare(store, run_ids: List[int]) -> dict:
                          "started_at": r.get("started_at"), "status": r.get("status"), "verdict": r.get("verdict"), "route": _route(r),
                          "kind": kind, "baseline": base.get(baseline_key(r)) in _group_ids(store, r)})
     chart = _lines_chart(store, runs, letters) if kind == "generator" else _hist_chart(store, runs, letters)
-    return {"kind": kind, "kind_name": KIND_NAMES[kind], "runs": out_runs, "rows": rows, "sentence": sentence(kind, vals, letters),
+    return {"kind": kind, "kind_name": KIND_NAMES[kind], "runs": out_runs, "rows": rows, "sentence": sentence(kind, vals, letters, _compare_q(runs)),
             "setup_diff": diff, "setup_line": line, "chart": chart}
 
 
@@ -467,9 +497,9 @@ def baseline_for(store, r: dict, cache: Optional[dict] = None) -> Optional[dict]
     return base
 
 
-_VS = {"trip": (("p99", "p99", "ms"), ("loss", "loss", "%")),
-       "mirrored": (("p99", "bit transfer p99", "ms"), ("avail", "ROK availability", "%")),
-       "generator": (("rx_mbps", "received", "Mb/s"), ("loss", "loss", "%"), ("p99", "delay p99", "ms"))}
+_VS = {"trip": (("p99", "{q} p99", "ms"), ("loss", "message loss", "%")),       # {q}: RTT or one-way delay, by what the result was judged on
+       "mirrored": (("p99", "bit transfer time p99", "ms"), ("avail", "channel availability", "%")),
+       "generator": (("rx_mbps", "received", "Mbit/s"), ("loss", "packet loss", "%"), ("p99", "one-way delay p99", "ms"))}
 
 
 def vs_baseline(store, r: dict, cache: Optional[dict] = None) -> Optional[dict]:
@@ -491,6 +521,7 @@ def vs_baseline(store, r: dict, cache: Optional[dict] = None) -> Optional[dict]:
     hb = {h[0]: h for h in headline(base)}
     items = []
     for key, label, unit in _VS[kind_of(r)]:
+        label = label.replace("{q}", _quantity(r))
         a, v = hb[key][3], hv[key][3]
         c = _change(a, v, unit, hv[key][4])
         if c is None:

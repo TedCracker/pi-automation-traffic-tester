@@ -19,6 +19,9 @@ const clone = o => JSON.parse(JSON.stringify(o));
 const f2 = v => v == null ? '–' : Number(v).toFixed(2);
 const g3 = v => v == null ? '–' : String(+Number(v).toFixed(v >= 100 ? 0 : v >= 10 ? 1 : 2));
 const dash = '<span class="mute">–</span>';
+const DELAY_TIP = 'One-way delay, sender to receiver. Measured (needs both Pis clocks synced) or, where the row says est. (RTT/2), estimated as half the round-trip time of echo probes (assumes equal directions).';
+const JIT_TIP = 'Jitter as in RFC 3550: smoothed mean change of the one-way transit time between consecutive packets, in arrival order. Needs no clock sync.';
+const THR_TIP = 'Received throughput: Ethernet frame bytes that arrived, as Mbit/s (no FCS, preamble or inter-frame gap; TCP: data bytes). Not the offered load.';
 const STEP_NAMES = { alone: 'Alone', together: 'Together', fill: 'Plus fill' };
 const TYPES = { udp: 'UDP', tcp: 'TCP', ip: 'IP', l2: 'Ethernet' };
 const T = { p: null, id: null, from: null, to: null, pathOpen: false, off: null, nav: () => { }, lib: null, flash: null, done: null };
@@ -27,11 +30,13 @@ const T = { p: null, id: null, from: null, to: null, pathOpen: false, off: null,
 const meanSize = s => s.size.mode === 'fixed' ? s.size.size : s.size.mode === 'range' ? (s.size.min + s.size.max) / 2 : 361.5;
 const ppsOf = s => { const base = s.rate.pps != null ? s.rate.pps : s.rate.mbps * 1e6 / 8 / Math.max(1, meanSize(s)); return s.burst_gap_ms > 0 ? s.burst_packets / (s.burst_gap_ms / 1000) : base; };
 const mbpsOf = s => s.burst_gap_ms > 0 || s.rate.pps != null ? ppsOf(s) * meanSize(s) * 8 / 1e6 : s.rate.mbps;
-const rateText = s => s.burst_gap_ms > 0 ? `${s.burst_packets} pkt / ${+(s.burst_gap_ms / 1000).toFixed(2)} s` : s.rate.pps != null ? `${g3(s.rate.pps)} pkt/s` : `${g3(s.rate.mbps)} Mb/s`;
+const rateText = s => s.burst_gap_ms > 0 ? `${s.burst_packets} packets every ${+(s.burst_gap_ms / 1000).toFixed(2)} s` : s.rate.pps != null ? `${g3(s.rate.pps)} packets/s` : `${g3(s.rate.mbps)} Mbit/s`;
 const sizeText = s => s.size.mode === 'fixed' ? `${s.size.size} B` : s.size.mode === 'range' ? `${s.size.min}–${s.size.max} B` : 'IMIX';
 const subLine = s => `${TYPES[s.type] || s.type} · ${rateText(s)}`;
 const isHalf = t => !!t && t.latency_basis === 'half_rtt';
-const extraLine = t => [t.min_availability_pct != null ? `available ≥ ${t.min_availability_pct} %` : '', t.max_outage_ms != null ? `outage ≤ ${outageText(t.max_outage_ms)}` : '', t.max_latency_ms != null && isHalf(t) ? 'latency = one-way est. (RTT/2)' : ''].filter(Boolean).join(' · ');
+const extraLine = t => [t.min_availability_pct != null ? `availability ≥ ${t.min_availability_pct} % of test time` : '', t.max_outage_ms != null ? `longest outage ≤ ${outageText(t.max_outage_ms)}` : '', t.max_latency_ms != null && isHalf(t) ? 'delay = one-way est. (RTT/2)' : ''].filter(Boolean).join(' · ');
+// what a delay target is compared at: the percentile, and whether the one-way figure is measured (synced clocks) or estimated from the round trip
+const basisText = t => `${pKey(t)} · ${isHalf(t) ? 'one-way est. (RTT/2)' : 'one-way'}`;
 const pKey = t => !t || t.latency_percentile === 100 ? 'max' : 'p' + (t.latency_percentile || 99);
 const tgtOf = (s, p) => s.target || { ...(p.gen.rule || {}), latency_percentile: (p.gen.rule || {}).latency_percentile || 99 };
 const aloneNow = () => { const g = S.gen.last, t = g && g.testset; return !t || t.kind === 'alone'; };
@@ -129,36 +134,36 @@ function pathHtml() {
 }
 function targetCell(s, k, unit, i, p) {
   const t = tgtOf(s, p), v = t[k];
-  return `<td class="n tgtc"><span class="tgtw"><input class="tgt" type="number" min="0" step="any" inputmode="decimal" data-ts-tg="${k}" data-i="${i}" value="${v == null ? '' : v}" placeholder="–" aria-label="${esc(s.name)} ${k.replace(/_/g, ' ')}" data-testid="ts-tg-${k}-${i + 1}"><i>${unit}</i></span>${k === 'max_latency_ms' && v != null ? `<small class="pk">${pKey(t)}</small>` : ''}</td>`;
+  return `<td class="n tgtc"><span class="tgtw"><input class="tgt" type="number" min="0" step="any" inputmode="decimal" data-ts-tg="${k}" data-i="${i}" value="${v == null ? '' : v}" placeholder="–" aria-label="${esc(s.name)} ${k.replace(/_/g, ' ')}" data-testid="ts-tg-${k}-${i + 1}"><i>${unit}</i></span>${k === 'max_latency_ms' && v != null ? `<small class="pk">${basisText(t)}</small>` : ''}</td>`;
 }
 // The applications table, in its three states. cur = the numbers of the moment (run) or the final ones (result).
 function appsHtml(p, v, cur) {
   const sts = p.gen.streams, on = i => v === 'run' ? sts[i].enabled !== false && !(cur && cur[i] && cur[i].on === false) : sts[i].enabled !== false;
   const ex = sts.some(s => s.target && s.target.example);
   const off = offered(), setup = v === 'setup';
-  const head = setup ? `<th class="tg">On</th><th>Application</th><th class="r">Latency ≤</th><th class="r">Loss ≤</th><th class="r t2">Jitter ≤</th><th class="r t2">Min Mb/s</th>`
-    : `<th class="tg">On</th><th>Application</th><th class="r">Latency ms</th><th class="r">Loss %</th><th class="r t2">Jitter ms</th><th class="r t2">Mb/s</th><th class="r sth">State</th>`;
+  const head = setup ? `<th class="tg">On</th><th>Application</th><th class="r" title="${DELAY_TIP}">One-way delay ≤</th><th class="r" title="Packet loss ratio: packets sent that never arrived, as % of packets sent.">Packet loss ≤</th><th class="r t2" title="${JIT_TIP}">Jitter ≤</th><th class="r t2" title="${THR_TIP}">Throughput ≥</th>`
+    : `<th class="tg">On</th><th>Application</th><th class="r" title="${DELAY_TIP} Live figure: mean of the latest second; the verdict uses the percentile shown under the limit, over the whole step.">One-way delay ms</th><th class="r" title="Packet loss ratio since the start: lost packets as % of packets sent.">Packet loss %</th><th class="r t2" title="${JIT_TIP}">Jitter ms</th><th class="r t2" title="${THR_TIP}">RX Mbit/s</th><th class="r sth">State</th>`;
   const rows = sts.map((s, i) => {
     const t = tgtOf(s, p), n = !setup && cur ? cur[i] : null, isOn = on(i);
     if (setup) return `<tr class="${isOn ? '' : 'off'}" data-testid="ts-row-${i + 1}"><td class="tg"><button type="button" class="swb ${isOn ? 'on' : ''}" role="switch" aria-checked="${isOn}" aria-label="${esc(s.name)} on" data-ts="tgl" data-i="${i}" data-testid="ts-on-${i + 1}"><i></i></button></td>
       <td class="nm"><button type="button" class="appname" data-ts="edit" data-i="${i}" data-testid="ts-app-${i + 1}"><b>${esc(s.name)}</b><small>${esc(subLine(s))}</small>${extraLine(t) ? `<small data-testid="ts-extra-${i + 1}">${esc(extraLine(t))}</small>` : ''}</button></td>
-      ${targetCell(s, 'max_latency_ms', 'ms', i, p)}${targetCell(s, 'max_loss_pct', '%', i, p)}${targetCell(s, 'max_jitter_ms', 'ms', i, p).replace('class="n tgtc"', 'class="n tgtc t2"')}${targetCell(s, 'min_throughput_mbps', 'Mb/s', i, p).replace('class="n tgtc"', 'class="n tgtc t2"')}</tr>`;
+      ${targetCell(s, 'max_latency_ms', 'ms', i, p)}${targetCell(s, 'max_loss_pct', '%', i, p)}${targetCell(s, 'max_jitter_ms', 'ms', i, p).replace('class="n tgtc"', 'class="n tgtc t2"')}${targetCell(s, 'min_throughput_mbps', 'Mbit/s', i, p).replace('class="n tgtc"', 'class="n tgtc t2"')}</tr>`;
     const has = n && n.has && isOn, bl = has ? lvl(n.loss, t.max_loss_pct) : '', bt = has ? lvl(n.lat, t.max_latency_ms) : '', bj = has ? lvl(n.jit, t.max_jitter_ms) : '';
     const down = has && n.down != null, outBad = has && t.max_outage_ms != null && (n.maxOut > t.max_outage_ms || (down && n.down * 1000 > t.max_outage_ms));
     const avBad = has && t.min_availability_pct != null && n.av != null && n.av < t.min_availability_pct;
     const state = !has ? '' : (down || outBad || avBad || bl.includes('bad') || bt.includes('bad') || bj.includes('bad') || (t.min_throughput_mbps && v === 'result' && n.mbps < t.min_throughput_mbps)) ? 'bad' : (bl || bt || bj) ? 'amb' : 'ok';
     return `<tr class="${isOn ? '' : 'off'} ${state === 'bad' ? 'bad' : state === 'amb' ? 'amb' : ''}" data-testid="ts-row-${i + 1}"><td class="tg"><button type="button" class="swb ${isOn ? 'on' : ''}" role="switch" aria-checked="${isOn}" aria-label="${esc(s.name)} on" data-ts="tgl" data-i="${i}" data-testid="ts-on-${i + 1}" ${v === 'run' && !aloneNow() && sts[i].enabled !== false ? '' : 'disabled'}><i></i></button></td>
       <td class="nm"><b>${esc(s.name)}</b><small>${esc(subLine(s))}${n && n.step ? ' · ' + esc(n.step) : ''}</small>${n && n.outText ? `<small data-testid="ts-outages-${i + 1}">${esc(n.outText)}</small>` : ''}${extraLine(t) ? `<small>${esc(extraLine(t))}</small>` : ''}${state ? `<em class="stw ${state}">${state === 'bad' ? 'FAILING' : state === 'amb' ? 'CLOSE' : 'PASSING'}</em>` : ''}</td>
-      <td class="n${bt}">${has && n.lat != null ? Math.round(n.lat * 10) / 10 : dash}${t.max_latency_ms != null ? `<small>≤ ${g3(t.max_latency_ms)} ms · ${pKey(t)}${isHalf(t) ? ' · RTT/2' : ''}</small>` : ''}</td>
+      <td class="n${bt}">${has && n.lat != null ? Math.round(n.lat * 10) / 10 : dash}${t.max_latency_ms != null ? `<small>≤ ${g3(t.max_latency_ms)} ms · ${basisText(t)}</small>` : ''}</td>
       <td class="n${bl}">${has ? f2(n.loss) : dash}${t.max_loss_pct != null ? `<small>≤ ${g3(t.max_loss_pct)} %</small>` : ''}</td>
       <td class="n t2${bj}">${has && n.jit != null ? n.jit.toFixed(1) : dash}${t.max_jitter_ms != null ? `<small>≤ ${g3(t.max_jitter_ms)} ms</small>` : ''}</td>
-      <td class="n t2">${has ? f2(n.mbps) : dash}${t.min_throughput_mbps ? `<small>≥ ${g3(t.min_throughput_mbps)}</small>` : ''}</td>
+      <td class="n t2">${has ? f2(n.mbps) : dash}${t.min_throughput_mbps ? `<small>≥ ${g3(t.min_throughput_mbps)} Mbit/s</small>` : ''}</td>
       <td class="n stc">${state ? `<span class="vt ${state === 'bad' ? 'fail' : state === 'amb' ? 'warn' : 'pass'}" data-testid="ts-state-${i + 1}">${state === 'bad' ? 'FAILING' : state === 'amb' ? 'CLOSE' : 'PASSING'}</span>` : ''}</td></tr>`;
   }).join('');
   const k = sts.filter((s, i) => on(i)).length;
-  const sum = setup ? `<tr class="sum"><td></td><td class="nm"><b>Offered load</b></td><td class="n" colspan="2"><b>${g3(off.mb)} Mb/s · ${Math.round(off.pps)} pkt/s</b><small>≈ ${bytesText(off.mbytes)} over ${dur(off.secs)}</small></td><td class="t2"></td><td class="t2"></td></tr>`
+  const sum = setup ? `<tr class="sum"><td></td><td class="nm"><b>Offered load</b></td><td class="n" colspan="2" title="Offered load: what the applications try to send together. Mbit/s counts Ethernet frame bytes without FCS, preamble and inter-frame gap."><b>${g3(off.mb)} Mbit/s · ${Math.round(off.pps)} packets/s</b><small>≈ ${bytesText(off.mbytes)} over ${dur(off.secs)}</small></td><td class="t2"></td><td class="t2"></td></tr>`
     : `<tr class="sum"><td></td><td class="nm"><b>${k} application${k === 1 ? '' : 's'} on</b></td><td class="n"></td><td class="n"></td><td class="n t2"></td><td class="n t2"></td><td></td></tr>`;
-  const note = setup ? (ex ? 'targets are examples: edit any' : 'tap a name to edit') : v === 'run' ? 'live, against each target' : 'final, together step';
+  const note = setup ? (ex ? 'targets are examples: edit any' : 'tap a name to edit') : v === 'run' ? 'live: delay and jitter are the latest second, loss is since the start' : 'final, together step';
   return `<section class="panel tsapps" data-testid="ts-apps"><header><span>Applications on the link</span>${setup ? '<button type="button" class="linkbtn" data-ts="add" data-testid="ts-add">＋ Add application</button>' : `<small>${note}</small>`}</header>
     <div class="gscroll"><table class="ptable gtab tstab"><thead><tr>${head}</tr></thead><tbody id="tsRows">${rows}${sum}</tbody></table></div>
     ${setup ? `<div class="tsnote2 muted">${note}${ex ? ' · each row shows its own “example target” until you change it' : ''}</div>` : ''}</section>`;
@@ -170,11 +175,11 @@ function stepsHtml() {
       ${a ? `<button type="button" class="st3s" data-ts="alone-s" data-testid="ts-alone-s">${ts.alone_s} s each</button>` : `<small>${many ? 'off' : 'one application'}</small>`}</div></div>
     <div class="st3 on judged"><div class="st3b"><b>2 · Together</b><small>${lenName(T.p.gen.duration_s)} · judged</small></div></div>
     <div class="st3 ${ts.fill ? 'on' : 'offs'}"><div class="st3b"><button type="button" class="st3t" data-ts="fill" aria-pressed="${ts.fill}" data-testid="ts-step-fill"><b>3 · Plus fill</b></button>
-      ${ts.fill ? `<button type="button" class="st3s" data-ts="fill-s" data-testid="ts-fill-s">${g3(ts.fill_mbps)} Mb/s · ${ts.fill_s} s</button>` : '<small>optional · off</small>'}</div></div></div>`;
+      ${ts.fill ? `<button type="button" class="st3s" data-ts="fill-s" data-testid="ts-fill-s">${g3(ts.fill_mbps)} Mbit/s · ${ts.fill_s} s</button>` : '<small>optional · off</small>'}</div></div></div>`;
 }
 async function stepSheet(kind, root) {
   const ts = T.p.gen.testset, f = (k, l, v, u, mn) => `<label class="f"><span>${l}</span><input type="number" min="${mn}" step="any" inputmode="decimal" data-k="${k}" value="${v}" data-testid="ts-sheet-${k}"> <i class="muted">${u}</i></label>`;
-  const html = kind === 'alone' ? f('alone_s', 'Each application runs alone for', ts.alone_s, 's', 5) : f('fill_mbps', 'Fill traffic', ts.fill_mbps, 'Mb/s', 0.1) + f('fill_s', 'Step 3 lasts', ts.fill_s, 's', 5);
+  const html = kind === 'alone' ? f('alone_s', 'Each application runs alone for', ts.alone_s, 's', 5) : f('fill_mbps', 'Fill traffic (offered load)', ts.fill_mbps, 'Mbit/s', 0.1) + f('fill_s', 'Step 3 lasts', ts.fill_s, 's', 5);
   const pr = sheetBox(kind === 'alone' ? 'Step 1 · Alone' : 'Step 3 · Plus fill', html, [{ id: 'ok', label: 'Done', cls: 'primary' }], 'ts-step-sheet');
   $$('#modal [data-k]').forEach(el => { el.onchange = el.oninput = () => { const n = Number(el.value); if (n > 0) ts[el.dataset.k] = el.dataset.k === 'alone_s' ? Math.min(300, Math.max(5, n)) : n; }; });
   await pr; draw(root);
@@ -275,13 +280,13 @@ async function editSheet(i, root) {
   const s = T.p.gen.streams[i], t = tgtOf(s, T.p), u = s.rate.pps != null ? 'pps' : 'mbps';
   const num_ = (k, label, val, unit) => `<label class="f"><span>${label}</span><input type="number" min="0" step="any" inputmode="decimal" data-k="${k}" data-testid="ts-ed-${k}" value="${val == null ? '' : val}" placeholder="not judged"> <i class="muted">${unit}</i></label>`;
   const html = `<label class="f"><span>Name</span><input data-k="name" maxlength="60" value="${esc(s.name)}" data-testid="ts-ed-name"></label>
-    <div class="grid g2">${s.burst_gap_ms > 0 ? '' : `<label class="f"><span>Rate (${u === 'pps' ? 'packets/s' : 'Mb/s'})</span><input type="number" min="0.001" step="any" data-k="rate" value="${s.rate[u]}" data-testid="ts-ed-rate"></label>`}
-      <label class="f"><span>Packet size (bytes)</span><input type="number" min="24" max="9000" data-k="size" data-testid="ts-ed-size" value="${s.size.mode === 'fixed' ? s.size.size : s.size.max}" ${s.size.mode === 'fixed' ? '' : 'disabled'}></label></div>
-    <h4 class="libg">Target <span class="muted">(blank = not judged)</span></h4><div class="grid g2">${num_('max_loss_pct', 'Loss ≤', t.max_loss_pct, '%')}${num_('max_latency_ms', 'Latency ≤', t.max_latency_ms, 'ms')}
-      <label class="f"><span>Latency measured at</span><select data-k="latency_percentile" data-testid="ts-ed-latency_percentile">${[50, 95, 99, 100].map(x => `<option value="${x}" ${t.latency_percentile === x ? 'selected' : ''}>${x === 100 ? 'the slowest packet' : 'p' + x}</option>`).join('')}</select></label>
-      ${num_('max_jitter_ms', 'Jitter ≤', t.max_jitter_ms, 'ms')}${num_('min_throughput_mbps', 'Carries at least', t.min_throughput_mbps, 'Mb/s')}
-      <label class="f"><span>Latency is</span><select data-k="latency_basis" data-testid="ts-ed-latency_basis">${[['one_way', 'one way (synced clocks)'], ['half_rtt', 'one-way est. (RTT/2)']].map(([v, l]) => `<option value="${v}" ${(t.latency_basis || 'one_way') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
-      ${num_('min_availability_pct', 'Available at least', t.min_availability_pct, '%')}${num_('max_outage_ms', 'Longest outage ≤', t.max_outage_ms, 'ms')}</div>`;
+    <div class="grid g2">${s.burst_gap_ms > 0 ? '' : `<label class="f"><span>Offered load (${u === 'pps' ? 'packets/s' : 'Mbit/s'})</span><input type="number" min="0.001" step="any" data-k="rate" value="${s.rate[u]}" data-testid="ts-ed-rate"></label>`}
+      <label class="f"><span>${s.type === 'tcp' ? 'Size (bytes of data per write)' : 'Frame size (bytes, no FCS)'}</span><input type="number" min="24" max="9000" data-k="size" data-testid="ts-ed-size" value="${s.size.mode === 'fixed' ? s.size.size : s.size.max}" ${s.size.mode === 'fixed' ? '' : 'disabled'}></label></div>
+    <h4 class="libg">Target <span class="muted">(blank = not judged)</span></h4><div class="grid g2">${num_('max_loss_pct', 'Packet loss ≤ (% of sent)', t.max_loss_pct, '%')}${num_('max_latency_ms', 'One-way delay ≤', t.max_latency_ms, 'ms')}
+      <label class="f"><span>Delay compared at</span><select data-k="latency_percentile" data-testid="ts-ed-latency_percentile">${[50, 95, 99, 100].map(x => `<option value="${x}" ${t.latency_percentile === x ? 'selected' : ''}>${x === 100 ? 'max (slowest packet)' : 'p' + x}</option>`).join('')}</select></label>
+      ${num_('max_jitter_ms', 'Jitter ≤ (RFC 3550)', t.max_jitter_ms, 'ms')}${num_('min_throughput_mbps', 'Received throughput ≥', t.min_throughput_mbps, 'Mbit/s')}
+      <label class="f"><span>Delay is</span><select data-k="latency_basis" data-testid="ts-ed-latency_basis">${[['one_way', 'one-way, measured (needs synced clocks)'], ['half_rtt', 'one-way, estimated: RTT/2 (no clock sync)']].map(([v, l]) => `<option value="${v}" ${(t.latency_basis || 'one_way') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+      ${num_('min_availability_pct', 'Availability ≥ (% of test time)', t.min_availability_pct, '%')}${num_('max_outage_ms', 'Longest outage ≤', t.max_outage_ms, 'ms')}</div>`;
   const pr = sheetBox(s.name, html, [{ id: 'rm', label: 'Remove' }, { id: 'ok', label: 'Done', cls: 'primary' }], 'ts-edit-sheet');
   const upd = el => {
     const k = el.dataset.k, v = el.value;

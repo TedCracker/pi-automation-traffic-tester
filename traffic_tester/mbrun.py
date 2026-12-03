@@ -140,7 +140,7 @@ class MirroredRun:
             st = self.far.get("/api/mb/live?since_tx=999999999&since_rx=999999999", timeout=8)
             return ev, (st or {}).get("local"), None
         except Exception as ex:  # noqa
-            return None, None, f"The other Pi could not be read at the end of the test ({str(ex)[:120]}), so bit transfer time is estimated from the echo bit."
+            return None, None, f"The other Pi could not be read at the end of the test ({str(ex)[:120]}), so the one-way figure is estimated as half the round trip (RTT/2), not measured."
 
     def _one_way_ok(self, far_ev):
         p = self.p
@@ -149,13 +149,13 @@ class MirroredRun:
         maxo = float(p["max_clock_offset_ms"])
         li = (p.get("leg_info") or {}).get("clock_agree")
         if li is False:
-            return False, ((p.get("leg_info") or {}).get("clock_note") or "The two Pis' clocks do not follow the same time source") + ", so bit transfer time is estimated from the echo bit."
+            return False, ((p.get("leg_info") or {}).get("clock_note") or "The two Pis' clocks do not follow the same time source") + ", so the one-way figure is estimated as half the round trip (RTT/2), not measured."
         here = system.clock_state(0)
         fc = far_ev.get("clock") or {}
         if not (here.get("synced") and here.get("offset_ms") is not None and abs(here["offset_ms"]) <= maxo):
-            return False, f"This Pi's clock is not synced within {maxo:g} ms, so bit transfer time is estimated from the echo bit."
+            return False, f"This Pi's clock is not synced within {maxo:g} ms, so the one-way figure is estimated as half the round trip (RTT/2), not measured."
         if not (fc.get("synced") and fc.get("offset_ms") is not None and abs(fc["offset_ms"]) <= maxo):
-            return False, f"The other Pi's clock is not synced within {maxo:g} ms, so bit transfer time is estimated from the echo bit."
+            return False, f"The other Pi's clock is not synced within {maxo:g} ms, so the one-way figure is estimated as half the round trip (RTT/2), not measured."
         return True, None
 
     def _chart_rows(self):

@@ -20,7 +20,7 @@ def percentile(values: Sequence[float], p: float) -> Optional[float]:
 
 
 def jitter(values_in_order: Sequence[float]) -> Optional[float]:
-    """Mean absolute difference of consecutive values (RFC 3550-style IPDV)."""
+    """Mean absolute difference of consecutive values (IPDV-style, RFC 3393, applied to the round trip; not the RFC 3550 smoothed jitter)."""
     if len(values_in_order) < 2:
         return None
     d = [abs(b - a) for a, b in zip(values_in_order, values_in_order[1:])]
@@ -155,7 +155,9 @@ def verdict(summary: dict, profile: dict) -> dict:
     rt = summary["up_ms"] if one_way and summary.get("up_ms") else summary["rtt_ms"]
     key = "max" if pct in (100, "max") else "p999" if pct == 99.9 else f"p{int(pct)}"
     val = rt.get(key)
-    label = "The slowest message" if key == "max" else f"{pct:g} % of messages"
+    pn = "max" if key == "max" else f"p{pct:g}"                                     # the statistic, named as on the results screen
+    tmo = profile.get("timeout_ms")
+    tmo_txt = f" (no echo within the timeout, {tmo:g} ms)" if tmo else " (no echo within the timeout)"
     if summary["sent"] == 0 or summary["received"] == 0:
         reasons.append("No replies were received - check the cable, port or address, and that the other Pi is on.")
     elif one_way and not summary.get("one_way"):
@@ -164,19 +166,22 @@ def verdict(summary: dict, profile: dict) -> dict:
         reasons.append(f"Percentile {pct} is not available for this run.")
     elif val > thr:
         if one_way:
-            reasons.append(f"{label} took up to {val:g} ms to get from {leg.get('source') or 'the sender'} to {leg.get('dest') or 'the receiver'} - the limit is {thr:g} ms.")
+            src, dst = leg.get("source") or "the sender", leg.get("dest") or "the receiver"
+            who = "The slowest message" if key == "max" else f"{pct:g} % of messages"
+            reasons.append(f"{who} took {'' if key == 'max' else '≤ '}{val:g} ms one-way, {src} → {dst} (OWD {pn}) - the limit is {thr:g} ms one-way.")
         else:
-            reasons.append(f"{label} arrived within {val:g} ms - the limit is {thr:g} ms.")
+            who = "The slowest round trip" if key == "max" else f"{pct:g} % of round trips"
+            reasons.append(f"{who} took {'' if key == 'max' else '≤ '}{val:g} ms (RTT {pn}) - the limit is {thr:g} ms RTT.")
     max_loss = rule.get("max_loss_pct", 0.1)
     if summary["loss_pct"] > max_loss:
-        reasons.append(f"{summary['loss_pct']:g} % of messages were lost - the limit is {max_loss:g} %.")
+        reasons.append(f"{summary['loss_pct']:g} % of messages sent were lost{tmo_txt} - the limit is {max_loss:g} % of messages sent.")
     if rule.get("include_idle", True) and summary["idle"]["count"]:
         ithr = rule.get("idle_threshold_ms") or thr
         im = summary["idle"]["max_ms"]
         if summary["idle"]["lost"]:
-            reasons.append(f"{summary['idle']['lost']} message(s) sent after a quiet period were lost.")
+            reasons.append(f"{summary['idle']['lost']} message(s) sent after a quiet period were lost{tmo_txt}.")
         if im is not None and im > ithr:
-            reasons.append(f"The first message after a quiet period took {im:g} ms - the limit is {ithr:g} ms.")
+            reasons.append(f"The first message after a quiet period had an RTT of {im:g} ms - the limit is {ithr:g} ms RTT.")
     return {"pass": not reasons, "reasons": reasons}
 
 

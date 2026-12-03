@@ -97,7 +97,7 @@ function editorHtml() {
   else if (m === 'serial') {
     const sr = c.serial;
     conn = `<div class="grid g3">${field('Protocol to decode', sel('data-p="serial.protocol"', Object.entries(PROTOS), sr.protocol), 'DNP3 and Modbus RTU frames are checked (CRC) and decoded. Raw keeps the bytes only.')}
-      ${field('Frame gap (ms, blank = automatic)', inp('data-p="serial.gap_ms" data-t="nul"', sr.gap_ms, 'number', 'step="any" min="0" placeholder="automatic"'), 'Quiet time that ends a Modbus frame. Automatic = 3.5 characters, at least 4 ms (USB adapters cannot resolve less).')}
+      ${field('Inter-frame gap (ms, blank = automatic)', inp('data-p="serial.gap_ms" data-t="nul"', sr.gap_ms, 'number', 'step="any" min="0" placeholder="automatic"'), 'Modbus RTU inter-frame gap: the quiet time that ends a frame. Automatic = 3.5 character times, at least 4 ms (USB adapters cannot resolve less).')}
       <label class="chk"><input type="checkbox" data-p="serial.also_user_dlt" ${sr.also_user_dlt ? 'checked' : ''}> Also save raw frames (DLT_USER0) ${tip('A second pcapng with the plain serial frames, for Wireshark users who map DLT_USER0 to a serial dissector.')}</label></div>
       ${sr.channels.map((ch, i) => `<div class="card" style="background:var(--panel2);margin:10px 0"><div class="row sp"><b>Channel ${i + 1}</b>${sr.channels.length > 1 ? `<button class="btn small ghost" data-act="rmch" data-i="${i}">Remove</button>` : ''}</div>
         <div class="grid g4w">${field("Name", inp(`data-ch="${i}" data-k="name"`, ch.name))}${field('Serial adapter', portSelect('', ch.port, `data-ch="${i}" data-k="port"`), 'The USB-serial adapter wired to this direction.')}
@@ -108,7 +108,7 @@ function editorHtml() {
     const w = c.wifi, wl = (G.pre && G.pre.wifi) || [];
     const bw = G.bw, isB = w.interface === 'builtin';
     conn = `<div class="grid g3">${field('Wi-Fi adapter', sel('data-p="wifi.interface"', [['auto', 'Automatic (first USB adapter that supports monitor mode)'], ['builtin', 'Built-in Wi-Fi of the Pi (Nexmon) — experimental'], ...wl.filter(x => !x.built_in).map(x => [x.name, `${x.name} (${x.driver})${x.monitor_capable ? '' : ' — cannot monitor'}`])], w.interface))}
-      ${field('Channel', inp('data-p="wifi.channel" data-t="num"', w.channel, 'number', 'min="1"'), '2.4 GHz: 1-13. 5 GHz: 36, 40, 44, 48, 149…')}${field('Width', sel('data-p="wifi.width"', ['HT20', 'HT40+', 'HT40-', '80MHz'].map(x => [x, x]), w.width))}
+      ${field('Channel', inp('data-p="wifi.channel" data-t="num"', w.channel, 'number', 'min="1"'), '2.4 GHz: 1-13. 5 GHz: 36, 40, 44, 48, 149…')}${field('Channel width', sel('data-p="wifi.width"', ['HT20', 'HT40+', 'HT40-', '80MHz'].map(x => [x, x]), w.width))}
       <label class="chk"><input type="checkbox" data-p="wifi.hop" ${w.hop ? 'checked' : ''}> Hop through channels ${tip('Listens on each channel in the list for a few seconds, one after another. Good for finding which networks are around.')}</label>
       ${w.hop ? field('Channels to visit', inp('data-p="wifi.channels" data-t="list"', w.channels.join(', ')), 'Comma-separated.') + field('Seconds per channel', inp('data-p="wifi.dwell_s" data-t="num"', w.dwell_s, 'number', 'min="0.2" step="any"')) : ''}</div>`;
     if (isB) conn += builtinPanel(w, bw);
@@ -239,7 +239,7 @@ function wbHtml(o) {
   ${o.live ? '' : `<div class="wbdone" id="wbDone" data-testid="sniff-done"></div>`}
   <div class="wbgrid">
     <section class="panel pk"><header><span>Packets</span><button class="lnk" data-act="follow" id="wbFollow" data-testid="sniff-follow">following · tap a row to hold</button></header>
-      <div class="pkh" aria-hidden="true"><span class="c-n">No.</span><span class="c-t">Time</span><span class="c-d" title="Δ ms: time since the previous packet of the same conversation. On a response it is the time since its request.">Δ ms</span><span class="c-s">Source</span><span class="c-x">Destination</span><span class="c-p">Proto</span><span class="c-l">Len</span><span class="c-i">Info</span><span class="c-mh">Time · Δ ms</span></div>
+      <div class="pkh" aria-hidden="true"><span class="c-n">No.</span><span class="c-t">Time</span><span class="c-d" title="Δ ms: time since the previous packet of the same conversation (flow), from the capture time stamps at this tap. On a response packet it is the request-to-response time: since the first data packet the other way.">Δ ms</span><span class="c-s">Source</span><span class="c-x">Destination</span><span class="c-p">Proto</span><span class="c-l" title="Frame length in bytes, as captured (Ethernet, without the 4-byte FCS)">Len</span><span class="c-i">Info</span><span class="c-mh">Time · Δ ms</span></div>
       <div class="pklist" id="pkList" data-testid="sniff-list" role="grid" aria-label="Packets"><div class="pkempty" id="pkEmpty">Waiting for packets…</div></div></section>
     <div class="wbside" id="wbSide" data-tab="decode" data-open="0">
       <section class="panel dec" data-p="decode"><header><span id="decT">Decode</span></header><div class="pbody" id="decBody" data-testid="sniff-decode"><p class="muted">Tap a packet to decode it.</p></div></section>
@@ -269,7 +269,7 @@ function setCap(p) {
 }
 function paintDone() {
   const r = W.meta, el = $('#wbDone'); if (!el || !r) return; const s = r.summary || {}, a = s.analysis || {}, e = s.engine || {};
-  const lost = e.kernel_dropped > 0 ? ` · <b class="red">${num(e.kernel_dropped)} dropped by the system</b>` : '';
+  const lost = e.kernel_dropped > 0 ? ` · <b class="red">${num(e.kernel_dropped)} dropped by the kernel (capture too slow)</b>` : '';
   el.innerHTML = `<span><b>${r.status === 'failed' ? 'Could not capture' : 'Capture saved'}</b> · ${esc((r.profile || {}).name || '')} · ${when(r.started_at)} · ${dur(s.elapsed_s || 0)} · ${num(a.packets || 0)} packets${lost}</span>
     <span class="wbdacts"><button class="btn small" data-act="results" data-testid="sniff-summary">Summary and files →</button><button class="btn small" data-act="usb">Copy to USB</button>${G.open && G.open.fromDone ? '<button class="btn small" data-act="again" data-testid="sniff-again">Capture again</button>' : '<button class="btn small" data-act="closewb" data-testid="sniff-close">Close</button>'}</span>`;
 }
@@ -325,7 +325,7 @@ function wbCounts() {
   const dropped = W.live ? '–' : ((W.meta && W.meta.summary && W.meta.summary.engine || {}).kernel_dropped ?? 0);
   const extra = W.live ? `${e.file_bytes != null ? 'file ' + size(e.file_bytes) : ''}${e.pps != null ? ` · ${num(e.pps)} pkt/s` : ''}` : ((W.meta && W.meta.summary && W.meta.summary.files || []).length ? `${W.meta.summary.files.length} file(s) · ${size(W.meta.summary.files.reduce((a, f) => a + f.bytes, 0))}` : '');
   const note = W.sampling ? ` · <span title="At a high rate the list shows a sample; the saved file has every packet.">list shows a sample (${num(W.seen)} seen)</span>` : '';
-  el.innerHTML = `<b>${num(captured)}</b> captured <b>${num(W.shown)}</b> shown <b class="${W.errors ? 'red' : ''}">${num(W.errors)}</b> errors <span class="wbdrop"><b>${dropped === '–' ? '–' : num(dropped)}</b> dropped</span> <span class="muted wbx">${esc(extra)}</span><span class="wbx">${note}</span>`;
+  el.innerHTML = `<b>${num(captured)}</b> captured <b>${num(W.shown)}</b> shown <b class="${W.errors ? 'red' : ''}" title="Packets with a CRC failure, a malformed frame or a decode error">${num(W.errors)}</b> errors <span class="wbdrop" title="Packets the kernel dropped because the capture could not keep up: they are missing from the file."><b>${dropped === '–' ? '–' : num(dropped)}</b> dropped</span> <span class="muted wbx">${esc(extra)}</span><span class="wbx">${note}</span>`;
   paintFollow();
 }
 
@@ -390,19 +390,19 @@ function paintSide() {
   const el = $('#flwBody'); if (!el) return;
   if (W.ptab === 'flows') {
     const f = W.flows, anyR = f.some(x => x.retrans);
-    el.innerHTML = !f.length ? '<p class="muted">No conversations yet.</p>' : `<div class="fl"><table class="ptable flt"><thead><tr><th>Flow</th><th>Proto</th><th class="r">Pkts</th><th class="r">Bytes</th><th class="r" title="Average time from a request to its response">Resp ms</th><th class="r">${anyR ? 'Err · retr' : 'Errors'}</th></tr></thead><tbody>${f.slice(0, 60).map(x =>
+    el.innerHTML = !f.length ? '<p class="muted">No conversations yet.</p>' : `<div class="fl"><table class="ptable flt"><thead><tr><th>Flow</th><th>Proto</th><th class="r">Packets</th><th class="r" title="Frame bytes as captured">Bytes</th><th class="r" title="Average request-to-response time at the tap: first data packet one way to the first data packet back. It includes the device's processing time, so it is not the network round-trip time.">Resp. time ms</th><th class="r" title="${anyR ? 'Errors (CRC failure, malformed or undecodable) · TCP retransmissions' : 'Packets with a CRC failure, a malformed frame or a decode error'}">${anyR ? 'Err · retrans.' : 'Errors'}</th></tr></thead><tbody>${f.slice(0, 60).map(x =>
       `<tr class="click" data-act="flowf" data-a="${esc(x.a)}" data-b="${esc(x.b)}" data-proto="${esc(x.proto)}" tabindex="0"><td class="mono">${esc(x.label)}</td><td><b>${esc(x.proto)}</b></td><td class="r">${num(x.packets)}</td><td class="r">${size(x.bytes)}</td>
-      <td class="r" title="${x.responses ? `${x.responses} responses · max ${f1(x.resp_max_ms)} ms · p95 ${f1(x.resp_p95_ms)} ms` : 'no request/response pairs'}">${x.resp_avg_ms != null ? f1(x.resp_avg_ms) : '–'}</td><td class="r ${x.errors ? 'red' : ''}">${x.errors}${anyR ? ` · <span class="${x.retrans ? 'amb' : ''}">${x.retrans}</span>` : ''}</td></tr>`).join('')}</tbody></table></div>`;
+      <td class="r" title="${x.responses ? `${x.responses} responses · max ${f1(x.resp_max_ms)} ms · p95 ${f1(x.resp_p95_ms)} ms (request to response)` : 'no request/response pairs'}">${x.resp_avg_ms != null ? f1(x.resp_avg_ms) : '–'}</td><td class="r ${x.errors ? 'red' : ''}">${x.errors}${anyR ? ` · <span class="${x.retrans ? 'amb' : ''}">${x.retrans}</span>` : ''}</td></tr>`).join('')}</tbody></table></div>`;
   } else if (W.ptab === 'protocols') {
     const p = (W.summ && W.summ.protocols) || [], tot = p.reduce((a, x) => a + x.packets, 0) || 1;
-    el.innerHTML = !p.length ? '<p class="muted">Nothing to count yet.</p>' : `<table class="ptable"><thead><tr><th>Protocol</th><th class="r">Pkts</th><th class="r">Bytes</th><th>Share</th></tr></thead><tbody>${p.map(x =>
+    el.innerHTML = !p.length ? '<p class="muted">Nothing to count yet.</p>' : `<table class="ptable"><thead><tr><th>Protocol</th><th class="r">Packets</th><th class="r" title="Frame bytes as captured">Bytes</th><th>Share of packets</th></tr></thead><tbody>${p.map(x =>
       `<tr class="click" data-act="protof" data-proto="${esc(x.proto)}" tabindex="0"><td><b>${esc(x.proto)}</b></td><td class="r">${num(x.packets)}</td><td class="r">${size(x.bytes)}</td><td><span class="share"><i style="width:${Math.round(100 * x.packets / tot)}%"></i></span> ${(100 * x.packets / tot).toFixed(0)}%</td></tr>`).join('')}</tbody></table>`;
   } else {
     const t = (W.summ && W.summ.timing) || {};
-    el.innerHTML = !t.span_s && !t.responses ? '<p class="muted">Timing appears once packets have arrived.</p>' : `<div class="kv"><span>Request to response</span><b>${t.responses ? `${t.responses} pairs` : 'none seen'}</b></div>
-      <div class="tmg">${[['min', t.resp_min_ms], ['average', t.resp_avg_ms], ['95th %', t.resp_p95_ms], ['max', t.resp_max_ms]].map(([l, v]) => `<div><small>${l}</small><b>${v != null ? f1(v) : '–'}<em> ms</em></b></div>`).join('')}</div>
+    el.innerHTML = !t.span_s && !t.responses ? '<p class="muted">Timing appears once packets have arrived.</p>' : `<div class="kv" title="Request-to-response time at the tap: first data packet one way to the first data packet back, from the capture time stamps. It includes the device's processing time; it is not the network round-trip time."><span>Request to response time</span><b>${t.responses ? `${t.responses} pairs` : 'none seen'}</b></div>
+      <div class="tmg">${[['min', t.resp_min_ms], ['avg', t.resp_avg_ms], ['p95', t.resp_p95_ms], ['max', t.resp_max_ms]].map(([l, v]) => `<div><small>${l}</small><b>${v != null ? f1(v) : '–'}<em> ms</em></b></div>`).join('')}</div>
       <div class="kv"><span>Time covered</span><b>${t.span_s != null ? t.span_s.toFixed(1) + ' s' : '–'}</b></div>${sparkline(t.buckets)}
-      ${(t.longest_gaps || []).length ? `<small class="muted">Longest quiet times (tap to jump)</small>${t.longest_gaps.map(g => `<div class="kv gap click" data-act="gap" data-n="${g.n}" tabindex="0"><span>packet ${g.n}</span><b>${f1(g.delta_ms)} ms</b></div>`).join('')}` : ''}`;
+      ${(t.longest_gaps || []).length ? `<small class="muted">Longest gaps between packets of the same conversation (tap to jump)</small>${t.longest_gaps.map(g => `<div class="kv gap click" data-act="gap" data-n="${g.n}" tabindex="0"><span>gap ending at packet ${g.n}</span><b>${f1(g.delta_ms)} ms</b></div>`).join('')}` : ''}`;
   }
 }
 

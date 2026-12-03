@@ -12,7 +12,21 @@ const subs = new Set();
 export const onLive = f => { subs.add(f); return () => subs.delete(f); };
 export const emitLive = e => subs.forEach(f => f(e));
 
+// What the delay numbers of a link are. 'up' = one-way delay from the sending Pi to the answering Pi (needs synced clocks), 'rtt' = round-trip time on one clock.
+// Known from the stored run rows (loadLegs); until those arrive, from the profile's direction.
+export function legBasis(i = 0) {
+  const l = (S.live.legs || [])[i];
+  if (l) return l.basis === 'up' ? 'up' : 'rtt';
+  const p = S.live.profile;
+  return p && !(S.live.legs || []).length && (p.direction === 'forward' || p.direction === 'reverse') && i === 0 ? 'up' : 'rtt';
+}
+// "pi1 → pi2": who sent and who answered on link i ('' while not known). A one-way delay is measured in exactly this direction.
+export function legPath(i = 0) { const l = (S.live.legs || [])[i]; return l && l.tester && l.reflector ? `${l.tester} → ${l.reflector}` : ''; }
+// The delay the message events carry, in words for an event line: "RTT 12.3 ms" or "one-way 12.3 ms".
+const delayWord = ms => `${legBasis(0) === 'up' ? 'one-way' : 'RTT'} ${ms} ms`;
+
 export function resetLive(profile, runId, runIds) {
+  S.live.runProfile = null;
   S.mbA = null; S.mbB = null;
   S.gen = { xs: [], tx: [], rx: [], lat: [], jit: [], sr: {}, sl: {}, last: null };
   S.sniff = { xs: [], pps: [], mbps: [], rows: [], last: null, serial: false };
@@ -47,7 +61,7 @@ export async function loadLegs() {
   const legs = [];
   for (const [i, id] of ids.entries()) {
     const r = await api(`/runs/${id}`).catch(() => null), l = (r && r.leg) || {};
-    legs.push({ index: i, run_id: id, label: l.label || '', tester: l.tester || '', reflector: l.reflector || '', kind: l.kind || 'round_trip', basis: l.basis || 'rtt', serial: l.serial || null });
+    legs.push({ index: i, run_id: id, label: l.label || '', tester: l.tester || '', reflector: l.reflector || '', kind: l.kind || 'round_trip', basis: l.basis || 'rtt', serial: l.serial || null, mb: r && r.profile && r.profile.mode === 'mirrored' ? (r.profile.mirrored || null) : null });
   }
   L.legs = legs; L.legsFor = ids.join();
   return legs;
@@ -58,7 +72,8 @@ export async function pullLive() {
   const st = await api('/status'); S.status = st;
   const L = S.live;
   if (st.run.running && st.run.kind !== 'generator' && st.run.kind !== 'sniffer') {
-    if (!L.running || L.runId !== st.run.run_id) { L.done = null; L.runId = st.run.run_id; L.xs = []; L.rtt = []; L.lost = []; L.txBits = []; L.rxBits = []; }
+    if (!L.running || L.runId !== st.run.run_id) { L.done = null; L.runId = st.run.run_id; L.xs = []; L.rtt = []; L.lost = []; L.txBits = []; L.rxBits = []; L.runProfile = null; L.profile = null; L.thr = st.run.threshold_ms || 60; }
+    if (!L.profile && !L.runProfile) { try { L.runProfile = (await api(`/runs/${st.run.run_id}`)).profile || null; } catch (e) { /* the labels fall back to the live events */ } }   // a test started elsewhere: its settings name what the numbers are (RTT or one-way, Mirrored Bits format)
     L.running = true; L.thr = st.run.threshold_ms || L.thr || 60;
     if (st.run.legs) for (const l of st.run.legs) if (l.index > 0 && l.state) L.legStates[l.index] = l.state;
     const r = await api(`/runs/${st.run.run_id}/live`);
@@ -79,7 +94,7 @@ export async function pullLive() {
 function handle(e) {
   const L = S.live;
   switch (e.ev) {
-    case 'started': L.running = true; L.link = 'ok'; L.info = e; L.lastEvent = `Connected to ${(e.peer && e.peer.name) || 'the other Pi'}` + (e.one_way ? ' · one-way timing on' : ''); break;
+    case 'started': L.running = true; L.link = 'ok'; L.info = e; L.lastEvent = `Connected to ${(e.peer && e.peer.name) || 'the other Pi'}` + (e.one_way ? ' · clocks synced, one-way timing on' : ''); break;
     case 'legstate': L.legStates[e.leg] = e; L.running = true; break;           // another direction of a two-way test: only its headline numbers
     case 'tx': L.txBits.push(e.bits); if (L.txBits.length > 400) L.txBits.shift(); break;
     case 'msg': {
@@ -88,9 +103,9 @@ function handle(e) {
       L.lost.push(e.status === 'lost' ? 1 : null);
       if (e.bits_rx != null) { L.rxBits.push(e.bits_rx); if (L.rxBits.length > 400) L.rxBits.shift(); }
       if (L.xs.length > 3000) { L.xs.shift(); L.rtt.shift(); L.lost.shift(); }
-      if (e.status === 'lost') { L.link = 'lost'; L.lastEvent = `Message #${e.seq} was lost`; }
-      else if (e.status === 'late') { L.link = 'late'; L.lastEvent = `Message #${e.seq} was late: ${e.rtt_ms} ms`; }
-      else if (L.link !== 'down') { L.link = 'ok'; L.lastEvent = `Message #${e.seq} · ${e.rtt_ms} ms`; }
+      if (e.status === 'lost') { L.link = 'lost'; L.lastEvent = `Message #${e.seq} was lost (no echo within the timeout)`; }
+      else if (e.status === 'late') { L.link = 'late'; L.lastEvent = `Message #${e.seq} was late: ${delayWord(e.rtt_ms)}`; }
+      else if (L.link !== 'down') { L.link = 'ok'; L.lastEvent = `Message #${e.seq} · ${delayWord(e.rtt_ms)}`; }
       break;
     }
     case 'state': L.state = e; L.running = true; if (e.phase === 'idle') { L.link = 'idle'; } break;

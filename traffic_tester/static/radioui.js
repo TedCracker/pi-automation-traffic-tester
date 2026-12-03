@@ -4,6 +4,7 @@ import { $, $$, esc, api, toast, sheetBox, confirmBox } from './ui.js';
 
 const num = v => (v == null ? '–' : Number(v).toLocaleString());
 const f2 = v => (v == null ? '–' : +Number(v).toFixed(2));
+const RTTBASIS = 'Round-trip time (RTT) in ms; in the Real Mirrored Bits load format it is the bit transfer time (about RTT/2).';
 const MODES = [['', 'Not set'], ['tcp_client', 'TCP client'], ['tcp_server', 'TCP server'], ['udp', 'UDP'], ['udp_multicast', 'UDP multicast'], ['other', 'Other']];
 
 // ---------------------------------------------------------------- the form (Setup)
@@ -17,8 +18,8 @@ export async function loadUsage(p) {
 export const usageBlock = (u, p) => {
   if (!u) return '<p class="muted">Working out the data use…</p>';
   const o = (u.over_the_air || {})[u.selected] || {}, py = u.payload || {};
-  return `<div class="usage" data-testid="nt-usage"><b>Data use if this runs nonstop</b> <span class="muted">(each way; the radio carries both directions)</span>
-    <div class="scroll"><table><thead><tr><th></th><th>per second</th><th>per day</th><th>per 30 days</th><th>both ways, 30 days</th></tr></thead><tbody>
+  return `<div class="usage" data-testid="nt-usage"><b>Data use if this runs nonstop</b> <span class="muted">(each way; the radio carries both directions; 1 GB = 1,000,000,000 bytes, as carriers count)</span>
+    <div class="scroll"><table><thead><tr><th></th><th>bytes per second</th><th>MB per day</th><th>GB per 30 days (each way)</th><th>GB per 30 days (both ways)</th></tr></thead><tbody>
     <tr><td>Payload only (serial bytes) — the “about 2 KB/s, 5 GB a month” figure</td><td>${num(py.bytes_per_s)} B</td><td>${num(py.mb_per_day)} MB</td><td>${f2(py.gb_per_30_days)} GB</td><td>${f2(py.both_ways_gb_per_30_days)} GB</td></tr>
     <tr><td><b>Over the air</b> — one frame per packet (${f2(u.frames_per_s)} packets/s) + ${o.header_bytes} B ${u.selected === 'tcp' ? 'IP/TCP' : 'IP/UDP'} header + 5 % cellular overhead</td><td>${num(o.bytes_per_s)} B</td><td>${num(o.mb_per_day)} MB</td><td><b>${f2(o.gb_per_30_days)} GB</b></td><td><b>${f2(o.both_ways_gb_per_30_days)} GB</b></td></tr></tbody></table></div>
     <p class="muted">At about ${u.frame_bytes} bytes per frame the packet headers are most of the traffic: the over-the-air figure is ${o.x_payload}× the payload figure. Check the data plan against the over-the-air figure. The Pi cannot see your FirstNet plan.</p></div>`;
@@ -45,14 +46,14 @@ export const radioErrors = (p, inRange) => {
 // ---------------------------------------------------------------- the Results block
 const hourBars = hod => {
   const mx = Math.max(1, ...hod.map(h => h.max || 0)), by = Object.fromEntries(hod.map(h => [h.hour, h]));
-  return `<div class="hrbars" data-testid="hour-chart" role="img" aria-label="Delay by hour of day">${Array.from({ length: 24 }, (_, i) => { const h = by[i]; return h ? `<div title="${String(i).padStart(2, '0')}:00 — p99.9 ${h.p999} ms, slowest ${h.max} ms, ${h.n} round trips"><i style="height:${Math.round(56 * (h.max || 0) / mx)}px;opacity:.35"></i><i style="height:${Math.round(56 * (h.p999 || 0) / mx)}px;margin-top:-${Math.round(56 * (h.p999 || 0) / mx)}px"></i><small>${i}</small></div>` : `<div><i style="height:0"></i><small>${i}</small></div>`; }).join('')}</div>
-    <p class="muted" style="margin:2px 0 0;font-size:.8rem">Dark bar = p99.9, light bar = slowest, per hour of day (0–23, local time). Highest: ${mx} ms.</p>`;
+  return `<div class="hrbars" data-testid="hour-chart" role="img" aria-label="Round-trip time by hour of day">${Array.from({ length: 24 }, (_, i) => { const h = by[i]; return h ? `<div title="${String(i).padStart(2, '0')}:00 — RTT p99.9 ${h.p999} ms, RTT max (slowest) ${h.max} ms, ${h.n} round trips"><i style="height:${Math.round(56 * (h.max || 0) / mx)}px;opacity:.35"></i><i style="height:${Math.round(56 * (h.p999 || 0) / mx)}px;margin-top:-${Math.round(56 * (h.p999 || 0) / mx)}px"></i><small>${i}</small></div>` : `<div><i style="height:0"></i><small>${i}</small></div>`; }).join('')}</div>
+    <p class="muted" style="margin:2px 0 0;font-size:.8rem">Dark bar = round-trip time (RTT) p99.9, light bar = RTT max (slowest round trip), per hour of day (0–23, local time). Highest: ${mx} ms.</p>`;
 };
 export const hourlyHtml = hr => {
   if (!hr || !(hr.by_hour_of_day || []).length) return '';
   const row = (lab, h) => `<tr><td>${esc(lab)}</td><td>${num(h.n)}</td><td>${f2(h.p50)}</td><td>${f2(h.p99)}</td><td>${f2(h.p999)}</td><td>${f2(h.max)}</td><td>${num(h.lost)}</td><td>${num(h.outages)}</td></tr>`;
-  return `<h3 style="margin:14px 0 6px">Delay by hour of day and weekday / weekend (ms, local time)</h3>
-    <div class="scroll"><table data-testid="hourly-table"><thead><tr><th>Hour</th><th>Round trips</th><th>p50</th><th>p99</th><th>p99.9</th><th>Slowest</th><th>Lost frames</th><th>Outages</th></tr></thead><tbody>
+  return `<h3 style="margin:14px 0 6px">Round-trip time (RTT) by hour of day and weekday / weekend (ms, local time)</h3>
+    <div class="scroll"><table data-testid="hourly-table"><thead><tr><th>Hour</th><th>Round trips (n)</th><th>RTT p50</th><th>RTT p99</th><th>RTT p99.9</th><th>RTT max</th><th title="Frames missing from the received sequence numbers at this end (one direction)">Lost frames</th><th title="Periods with ROK = 0 (channel down) that began in this hour">Outages</th></tr></thead><tbody>
     ${hr.by_hour_of_day.map(h => row(String(h.hour).padStart(2, '0') + ':00', h)).join('')}
     ${['weekday', 'weekend'].filter(k => (hr.kinds || {})[k]).map(k => row(k === 'weekday' ? 'Weekdays' : 'Weekends', hr.kinds[k]).replace('<tr>', '<tr style="font-weight:700">')).join('')}</tbody></table></div>
     ${hourBars(hr.by_hour_of_day)}<p class="muted" style="font-size:.8rem">${esc(hr.note || '')}</p>`;
@@ -93,11 +94,11 @@ export const combinedHtml = c => {
   const t = c.totals || {}, cov = c.coverage || {};
   return `<div class="card" data-testid="repeat-summary"><h2>Combined summary — ${esc(c.name)}</h2><p class="muted" style="margin:0 0 8px">${esc(c.schedule_text)} · ${esc(c.coverage_note)}</p>
     <div class="tiles"><div class="tile"><b>${num(t.runs)}</b><small>runs (${num(t.passed)} passed, ${num(t.failed)} failed, ${num(t.missed_slots)} missed slots)</small></div>
-    <div class="tile"><b>${num(t.frames_lost)}</b><small>frames lost of ${num(t.frames_sent)}</small></div>
-    <div class="tile"><b>${f2(t.worst_p999)} ms</b><small>worst p99.9 of any run</small></div><div class="tile"><b>${f2(t.worst_max)} ms</b><small>slowest frame of any run</small></div></div>
+    <div class="tile"><b>${num(t.frames_lost)}</b><small>frames lost (sequence gaps) of ${num(t.frames_sent)} sent</small></div>
+    <div class="tile"><b>${f2(t.worst_p999)} ms</b><small>worst RTT p99.9 of any run</small></div><div class="tile"><b>${f2(t.worst_max)} ms</b><small>slowest round trip (RTT max) of any run</small></div></div>
     ${t.bundling_runs ? `<p class="banner fail" style="padding:8px 12px;border-radius:8px">⚠ The radio seemed to be bundling messages in ${t.bundling_runs} run(s) — check its character timeout.</p>` : ''}
-    ${(c.by_tag || []).length ? `<div class="scroll"><table><thead><tr><th>Time of day</th><th>Runs</th><th>Failed</th><th>Lost</th><th>Worst p99</th><th>Worst p99.9</th><th>Slowest</th></tr></thead><tbody>${c.by_tag.map(x => `<tr><td>${esc(x.tag)}</td><td>${x.runs}</td><td>${x.fails}</td><td>${num(x.lost)}</td><td>${f2(x.worst_p99)}</td><td>${f2(x.worst_p999)}</td><td>${f2(x.worst_max)}</td></tr>`).join('')}</tbody></table></div>` : ''}
-    <div class="scroll"><table><thead><tr><th>Run</th><th>Started</th><th>When</th><th>Result</th><th>Lost</th><th>p99</th><th>p99.9</th><th>Slowest</th></tr></thead><tbody>${(c.rows || []).map(x => `<tr><td><a href="#" data-open-rpt-run="${x.run_id}">#${x.run_id}</a></td><td>${esc(x.start || '')}</td><td>${esc(x.tag)}</td><td>${esc(x.verdict || x.status)}${x.bundling ? ' ⚠' : ''}</td><td>${num(x.lost)}</td><td>${f2(x.p99)}</td><td>${f2(x.p999)}</td><td>${f2(x.max)}</td></tr>`).join('')}</tbody></table></div>
+    ${(c.by_tag || []).length ? `<div class="scroll"><table><thead><tr><th>Time of day</th><th>Runs</th><th>Failed</th><th>Lost frames</th><th title="${RTTBASIS}">Worst RTT p99</th><th title="${RTTBASIS}">Worst RTT p99.9</th><th title="${RTTBASIS}">Worst RTT max</th></tr></thead><tbody>${c.by_tag.map(x => `<tr><td>${esc(x.tag)}</td><td>${x.runs}</td><td>${x.fails}</td><td>${num(x.lost)}</td><td>${f2(x.worst_p99)}</td><td>${f2(x.worst_p999)}</td><td>${f2(x.worst_max)}</td></tr>`).join('')}</tbody></table></div>` : ''}
+    <div class="scroll"><table><thead><tr><th>Run</th><th>Started</th><th>When</th><th>Result</th><th>Lost frames</th><th title="${RTTBASIS}">RTT p99</th><th title="${RTTBASIS}">RTT p99.9</th><th title="${RTTBASIS}">RTT max</th></tr></thead><tbody>${(c.rows || []).map(x => `<tr><td><a href="#" data-open-rpt-run="${x.run_id}">#${x.run_id}</a></td><td>${esc(x.start || '')}</td><td>${esc(x.tag)}</td><td>${esc(x.verdict || x.status)}${x.bundling ? ' ⚠' : ''}</td><td>${num(x.lost)}</td><td>${f2(x.p99)}</td><td>${f2(x.p999)}</td><td>${f2(x.max)}</td></tr>`).join('')}</tbody></table></div>
     <p class="muted" style="font-size:.8rem">${esc(c.basis)}</p>${(c.errors || []).length ? `<p class="muted">Could not start: ${esc(c.errors.join(' · '))}</p>` : ''}
     <div class="row"><a class="btn small" href="/api/report.pdf?repeat_id=${esc(c.id)}" download data-testid="repeat-pdf">📄 PDF with combined summary</a></div></div>`;
 };

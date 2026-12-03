@@ -4,29 +4,37 @@ export const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 export const GLOSSARY = {
-  p99: '99 out of 100 messages were at least this fast. The slowest 1 in 100 are ignored.',
-  p95: '95 out of 100 messages were at least this fast.',
-  p50: 'The typical (median) message: half were faster, half slower.',
-  max: 'The single slowest message in the test.',
-  jitter: 'How much the delay changes from one message to the next. Low is steady.',
-  loss: 'Messages that never came back within the timeout.',
-  threshold: 'The delay limit. A message slower than this counts as late. Default 60 ms.',
-  idle: 'The first message after the link has been quiet. Cellular radios go to sleep and can take much longer to wake up than to carry traffic.',
-  oneway: 'Delay in each direction separately. Needs both Pis to have synced clocks.',
-  rtt: 'Round trip: the first Pi sends, the other Pi sends it straight back, and the first Pi stops the clock.',
-  interval: 'How often a new trip message is sent.',
+  p99: '99th percentile: 99 % of the messages were at or below this value; the slowest 1 % are left out. Live screens use the last 2,000 messages (or the messages since a mark), results use the whole test. The sub-line says which. Whether it is RTT or one-way delay is named on the tile.',
+  p95: '95th percentile: 95 % of the messages were at or below this value; the slowest 5 % are left out. Same window rules as p99. Whether it is RTT or one-way delay is named next to it.',
+  p50: 'Median: half of the messages were at or below this value, half above it. Same window rules as p99.',
+  max: 'The largest single value in the window shown: the last 2,000 messages (live), the messages since a mark, or the whole test (results). The sub-line says which. Whether it is RTT or one-way delay is named on the tile.',
+  jitter: 'Variation of the delay between consecutive messages. Trip tests: mean absolute change in round-trip time between consecutive messages, mean of |RTT(n) - RTT(n-1)| over the test (IPDV-style, RFC 3393, applied to the round trip; not the RFC 3550 smoothed jitter). Traffic generator: RFC 3550 interarrival jitter of the one-way transit time (smoothed). Low is steady.',
+  loss: 'Lost messages: sent, but no echo came back within the timeout. A loss in either direction (request or reply) counts. Shown as a share of the messages sent. Traffic generator: packets that never arrived, as a share of the packets sent.',
+  lost_msgs: 'Lost messages: sent, but no echo came back within the timeout. A loss in either direction (request or reply) counts. Messages that arrived late are not lost.',
+  late: 'Late messages: the echo came back within the timeout, but the delay was over the limit (RTT above the limit; one-way delay above the limit for one-way tests). Messages that never came back are counted as lost, not late.',
+  threshold: 'The delay limit. It applies to the quantity the test judges: RTT, the one-way delay (one-way tests) or the one-way estimate RTT/2 (Mirrored Bits, test sets). A message over it counts as late. Default 60 ms.',
+  idle: 'RTT of the first message after the link has been quiet for the stated time. Cellular radios go to sleep and can take much longer to wake up than to carry traffic.',
+  oneway: 'One-way delay, measured separately for each direction (A to B and B to A). Needs both clocks synced (NTP, PTP or GPS); the accuracy is limited by the clock offset between the two Pis.',
+  owd: 'One-way delay from the sending Pi to the answering Pi, measured from the send time stamped by the first clock to the arrival time on the second clock. Needs both clocks synced (NTP, PTP or GPS); the accuracy is limited by the clock offset between the Pis.',
+  owd_est: 'One-way delay, estimated: half of the round-trip time (RTT/2). It assumes the path takes the same time each way, so it is an estimate, not a measured one-way figure. Used where the two clocks cannot be synced.',
+  rtt: 'Round-trip time (RTT): the first Pi stamps the message, the far Pi echoes it straight back, and the first Pi stops the clock. One clock, so no time sync is needed. It includes the far end\'s turn-around time.',
+  interval: 'Send interval: the time between the start of one trip message and the next, in milliseconds.',
   baud: 'Serial speed. Must match the radio / relay port setting.',
-  reflector: 'The other Pi. It always answers test messages so the first Pi can time them.',
-  direction: 'Round trip: the far end sends each message back. One way: the delay in a single direction (needs synced clocks). Both ways: each link runs in both directions at the same time.',
+  reflector: 'The answering Pi. It echoes every test message straight back so the sending Pi can time the round trip.',
+  direction: 'Round trip (RTT): the far end sends each message back and the first Pi times the whole trip. One-way delay: the delay in a single direction (needs synced clocks). Both ways: each direction runs at the same time, each timed as a round trip.',
   latency_timer: 'USB-serial adapters hold data for up to 16 ms by default. Setting it to 1 ms removes that hidden delay.',
-  timeout: 'How long to wait before counting a message as lost.',
+  timeout: 'How long to wait for the echo before counting a message as lost. A message whose request or reply was lost counts the same.',
   netem: 'Adds artificial delay and loss on this Pi so you can see how the link behaves when it is bad.',
   rule: 'What has to be true for the test to pass.',
   dscp: 'A priority label on IP packets. 46 (EF) is the usual "fast lane" for protection traffic.',
   goose: 'GOOSE: IEC 61850 protection messages. Layer 2 = plain Ethernet frames; Layer 3 = routed IP multicast (R-GOOSE).',
   load: 'Extra UDP traffic sent alongside the test, to see whether the delay grows when the link is busy. Only on Ethernet (UDP or TCP) links.',
   vlan: 'A tag on Ethernet frames. The priority (0-7) tells switches which frames go first; GOOSE normally uses 4. VLAN ID 0 means priority only.',
-  tal: 'Time Allowed to Live: how long a receiver trusts a GOOSE message before treating the sender as lost.',
+  tal: 'Time Allowed to Live (TAL): how long a receiver trusts a GOOSE message before treating the sender as lost.',
+  rok: 'ROK (receive OK) is 1 while good messages keep arriving. A bad, late or missing message drops it to 0.',
+  chan_avail: 'Channel availability: the share of the time (since the first ROK) that ROK was 1. The rest, ROK = 0, is the unavailability.',
+  bit_transfer: 'Bit transfer time: how long a bit change takes to cross the link. Live it is estimated as half the round-trip time of the echo bit (RTT/2); the result uses a measured one-way time when both clocks are synced.',
+  echo_alarm: 'Echo alarm: the echo bit did not come back within RTT_MAX, a steady delay that ROK alone would not notice. Counted once per event.',
 };
 // Screens re-render into the same root element: attach each delegated listener once per root, or every click acts twice.
 export function bindOnce(root, type, fn) { const k = '_tt_' + type; if (root[k]) root.removeEventListener(type, root[k]); root[k] = fn; root.addEventListener(type, fn); }
@@ -129,7 +137,7 @@ export function epName(ep, blank) {
   if (!e.pi || e.pi === 'self') return blank === undefined ? myName() : blank;
   return NAMES.byId[e.pi] || e.name || e.pi;
 }
-export const DIRECTION_NAMES = { round_trip: 'Round trip', forward: 'One way: from → to', reverse: 'One way: to → from', both: 'Both ways at once' };
+export const DIRECTION_NAMES = { round_trip: 'Round trip (RTT)', forward: 'One-way delay: from → to', reverse: 'One-way delay: to → from', both: 'Both ways at once' };
 // The two ends of a trip test: [from, to] as words. A typed address in net.peer_host (older tests) is the "to".
 export function endsOf(p) {
   const t = p.transport, ip = t === 'udp' || t === 'tcp';
@@ -147,15 +155,18 @@ export function describeProfile(p, port) {
       : t === 'goose_l2' ? `Layer-2 GOOSE on ${p.goose.interface}` : `Layer-3 multicast GOOSE on ${p.goose.interface}`;
   if (p.mode === 'mirrored') {
     const baud = t === 'serial' ? p.serial.baud : p.mirrored.rate_baud;
-    const rule = p.rule.percentile === 100 ? 'the slowest bit change' : `${p.rule.percentile} % of bit changes`;
-    return `${from} and ${to} both send a full Mirrored Bits message nonstop over ${where.replace(/ at \d+ baud/, '')} at ${baud} baud and check every message (ROK, RBAD, CBAD); every ${p.mirrored.trip_every_s} s a test bit is flipped and timed to the other end, for ${dur(p.duration_s)}. Pass if ${rule} cross within ${p.threshold_ms} ms, no more than ${p.mirrored.max_down_pct} % of the time has ROK at 0, and RBAD never asserts.`;
+    const frame = p.mirrored.codec === 'trip', half = frame && p.mirrored.limit_basis === 'one_way_est';
+    const what = frame ? (half ? 'one-way delay, estimated as RTT/2' : 'RTT of the echoed frame') : 'bit transfer time, about half the round trip of the echo bit';
+    const slow = p.rule.percentile === 100, rule = slow ? `the slowest ${frame ? 'frame' : 'bit change'}` : `${p.rule.percentile} % of ${frame ? 'frames' : 'bit changes'}`;
+    return `${from} and ${to} both send a full Mirrored Bits message nonstop over ${where.replace(/ at \d+ baud/, '')} at ${baud} baud and check every message (ROK, RBAD, CBAD); every ${p.mirrored.trip_every_s} s a test bit is flipped and timed to the other end, for ${dur(p.duration_s)}. Pass if ${rule} ${slow ? 'takes' : 'take'} ${p.threshold_ms} ms or less (${what}), ROK is 0 for no more than ${p.mirrored.max_down_pct} % of the time, and RBAD never asserts.`;
   }
   const gaps = p.idle_gaps_s.length ? ` plus quiet-period checks (${p.idle_gaps_s.map(g => dur(g)).join(', ')})` : '';
-  const rule = p.rule.percentile === 100 ? 'the slowest message' : `${p.rule.percentile} % of messages`;
-  const how = { round_trip: `${from} sends, ${to} sends each message straight back and ${from} times the round trip`,
-    forward: `${from} sends to ${to} and the one-way delay is timed`, reverse: `${to} sends to ${from} and the one-way delay is timed`,
-    both: `${from} → ${to} and ${to} → ${from} at the same time, each timed as a round trip` }[dir] || '';
-  return `Send a message over ${where} every ${p.interval_ms} ms for ${dur(p.duration_s)}${gaps}: ${how}. Pass if ${rule} ${dir === 'forward' || dir === 'reverse' ? 'arrive' : 'come back'} within ${p.threshold_ms} ms and no more than ${p.rule.max_loss_pct} % are lost.`;
+  const slow = p.rule.percentile === 100, rule = slow ? 'the slowest message' : `${p.rule.percentile} % of messages`;
+  const oneWay = dir === 'forward' || dir === 'reverse', qty = oneWay ? `one-way delay ${dir === 'forward' ? from : to} → ${dir === 'forward' ? to : from}` : 'RTT';
+  const how = { round_trip: `${from} sends, ${to} sends each message straight back and ${from} times the round trip (RTT)`,
+    forward: `${from} sends to ${to} and the one-way delay is timed (both clocks must be synced)`, reverse: `${to} sends to ${from} and the one-way delay is timed (both clocks must be synced)`,
+    both: `${from} → ${to} and ${to} → ${from} at the same time, each timed as a round trip (RTT)` }[dir] || '';
+  return `Send a message over ${where} every ${p.interval_ms} ms for ${dur(p.duration_s)}${gaps}: ${how}. Pass if ${rule} ${slow ? 'takes' : 'take'} ${p.threshold_ms} ms or less (${qty}) and no more than ${p.rule.max_loss_pct} % of the messages sent are lost (no echo within the timeout).`;
 }
 
 export function download(name, text, type = 'application/json') {

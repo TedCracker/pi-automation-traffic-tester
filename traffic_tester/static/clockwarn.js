@@ -10,7 +10,7 @@ function paint() {
   const up = peers.filter(p => p.reachable && p.clock_check && p.clock_check.text);
   const hit = up.find(p => p.clock_check.level === 'bad') || (ONE_WAY_SCREENS.test(location.hash) ? up.find(p => p.clock_check.level === 'warn') : null);
   el.hidden = !hit;
-  const html = hit ? `<div class="check ${hit.clock_check.level === 'bad' ? 'bad' : 'warn'}" data-testid="clock-warning" role="status"><div class="ic">!</div><div><b>${hit.clock_check.level === 'bad' ? 'Clocks are not in step' : 'One-way timing is approximate'}</b><small>${esc(hit.clock_check.text)} <a href="#config/time">Setup → Time</a></small></div></div>` : '';
+  const html = hit ? `<div class="check ${hit.clock_check.level === 'bad' ? 'bad' : 'warn'}" data-testid="clock-warning" role="status"><div class="ic">!</div><div><b>${hit.clock_check.level === 'bad' ? 'Clocks not in step: one-way delay is invalid' : 'One-way delay is approximate'}</b><small>${esc(hit.clock_check.text)} <a href="#config/time">Setup → Time</a></small></div></div>` : '';
   if (el.innerHTML !== html) el.innerHTML = html;
 }
 

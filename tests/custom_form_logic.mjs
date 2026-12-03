@@ -10,10 +10,10 @@ await C.loadCustomLimits();
 const mk = (name = 'T') => { const c = C.newDraft([]); c.p.name = name; return c; };
 let c = mk(); C.derive(c);
 assert.equal(Object.keys(C.validate(c, [])).length, 0, 'defaults are valid');
-// the example sentence of the task: 20 msgs/s for 10 min = 12,000 samples, ~140 B/s each way; p99 <= 60 ms, loss <= 0.1 %
+// the example sentence of the task: 20 messages/s (one every 50 ms) for 10 min = 12,000 messages, ~140 B/s of message data each way (no headers); p99 RTT <= 60 ms, loss <= 0.1 % of messages sent
 c.p.frame = 'compact';
 let s = C.summary(c);
-assert.match(s, /Sends 20 msgs\/s for 10 min = 12,000 samples, ~140 B\/s each way; passes if p99 ≤ 60 ms and loss ≤ 0\.1 %\./, s);
+assert.match(s, /Sends 20 messages\/s \(one every 50 ms\) for 10 min = 12,000 messages, ~140 B\/s of message data each way \(no headers\); passes if p99 RTT ≤ 60 ms and loss ≤ 0\.1 % of messages sent\./, s);
 // validation
 const errsFor = (mut) => { const d = mk(); mut(d); C.derive(d); return C.validate(d, []); };
 assert.ok(errsFor(d => d.ui.rate = 0)['ui.rate']);
@@ -24,7 +24,7 @@ assert.ok(errsFor(d => d.ui.len = 0)['ui.len']);
 assert.match(errsFor(d => { d.ui.lenUnit = 'messages'; d.ui.len = 5; })['ui.len'], /under 1 second/);
 assert.ok(errsFor(d => { d.ui.lenUnit = 'hours'; d.ui.len = 200; })['ui.len']);       // > 7 days
 assert.ok(errsFor(d => d.p.threshold_ms = 0).threshold_ms);
-assert.match(errsFor(d => { d.p.threshold_ms = 100; d.p.timeout_ms = 100; }).timeout_ms, /larger than the delay limit/);
+assert.match(errsFor(d => { d.p.threshold_ms = 100; d.p.timeout_ms = 100; }).timeout_ms, /larger than the pass limit/);
 assert.ok(errsFor(d => d.p.rule.max_loss_pct = 101)['rule.max_loss_pct'] && errsFor(d => d.p.rule.max_loss_pct = -1)['rule.max_loss_pct']);
 assert.ok(!errsFor(d => d.p.rule.max_loss_pct = 0)['rule.max_loss_pct']);
 assert.ok(errsFor(d => d.p.name = '  ').test_name && errsFor(d => d.p.name = 'x'.repeat(81)).test_name);
@@ -38,7 +38,7 @@ assert.ok(errsFor(d => { d.p.transport = 'goose_l2'; d.p.goose.dest_mac = 'nope'
 assert.ok(errsFor(d => { d.p.transport = 'goose_l3'; d.p.goose.group_a = '10.0.0.1'; })['goose.group_a'] && !errsFor(d => { d.p.transport = 'goose_l3'; })['goose.group_a']);
 // the sentence follows the settings
 c = mk(); C.derive(c); c.p.rule.percentile = 100; c.p.load_mbps = 10; c.p.impairment = 'Bad cell'; c.p.idle_gaps_s = [5, 30]; c.p.one_way = true;
-s = C.summary(c); assert.match(s, /slowest message/); assert.match(s, /Bad cell/); assert.match(s, /10 Mbit\/s/); assert.match(s, /quiet/); assert.match(s, /Each direction/);
+s = C.summary(c); assert.match(s, /max RTT/); assert.match(s, /Bad cell/); assert.match(s, /10 Mbit\/s/); assert.match(s, /quiet/); assert.match(s, /Each direction/);
 // export -> profile: trimmed name, no builtin flag, id gone
 c = mk('  Spaces  '); c.p.builtin = true; const prof = C.toProfile(c); assert.equal(prof.name, 'Spaces'); assert.ok(!('builtin' in prof));
 // editing keeps fields the form does not show (nothing is lost on re-save)

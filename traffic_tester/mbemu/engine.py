@@ -268,7 +268,7 @@ class Emulator:
 
     def _on_chan_event(self, name: str, t: int, d: dict) -> None:
         up = {"rok": "ROK", "rbad": "RBAD", "cbad": "CBAD", "lbok": "LBOK", "lost": "LOST", "loopback": "LOOPBACK"}[name]
-        note = d.get("reason") or (f"{d['pct']} % unavailable" if "pct" in d else "")
+        note = d.get("reason") or (f"ROK was 0 for {d['pct']} % of the last {self.s.cbad_window_s:g} s (CBAD window)" if "pct" in d else "")
         self.log(t, "STATUS", up, d.get("value", 1), note)
         self.emit({"ev": "chan", "name": up, "value": d.get("value", 1), "t_s": self._t_s(t)})
 
@@ -1029,6 +1029,12 @@ def _plabel(percentile) -> str:
     return "The slowest" if p >= 100 else f"{p:g} %"
 
 
+def _pname(percentile) -> str:
+    """The statistic as written on the results screen: p99, p99.9, max."""
+    p = 100.0 if percentile == "max" else float(percentile)
+    return "max" if p >= 100 else f"p{p:g}"
+
+
 def verdict(m: dict, threshold_ms: float, percentile, max_loss_pct: float, max_down_pct: float) -> dict:
     """Pass/fail.  SimCodec: bit transfer time percentile vs threshold, ROK unavailability, no RBAD (plus lost trips).
     Frame codec: ROUND TRIP (from the echo in the frames) at the chosen percentile vs the limit, lost frames, ROK unavailability, no RBAD."""
@@ -1040,21 +1046,21 @@ def verdict(m: dict, threshold_ms: float, percentile, max_loss_pct: float, max_d
         half = m.get("limit_basis") == "one_way_est"             # the limit is a ONE-WAY time: held against half the round trip (an estimate, labelled so)
         if half and val is not None:
             val = round(val / 2.0, 3)
-        label = "The slowest frame" if key == "max" else f"{_plabel(percentile)} of frames"
+        pn = _pname(percentile)
         if not rt.get("n"):
             reasons.append("No round trip could be measured - check the link, the settings at both ends (PROTO A and B, TX_ID / RX_ID, baud) and that the other Pi is running.")
         elif val is None:
             reasons.append(f"Percentile {percentile} is not available for this run.")
         elif val > threshold_ms:
-            reasons.append(f"{label} needed {val:g} ms one way (estimated as half the round trip) - the limit is {threshold_ms:g} ms." if half else
-                           f"{label} needed a round trip of {val:g} ms - the limit is {threshold_ms:g} ms.")
+            reasons.append(f"One-way delay, estimated (RTT/2), {pn} was {val:g} ms (half the measured round trip) - the limit is {threshold_ms:g} ms one-way (RTT/2)." if half else
+                           f"Round-trip time (RTT) {pn} was {val:g} ms - the limit is {threshold_ms:g} ms RTT.")
         if fr["lost_pct"] > max_loss_pct:
-            reasons.append(f"{fr['lost_pct']:g} % of the frames ({fr['lost']} of {fr['good'] + fr['lost']}) never arrived as a good frame - the limit is {max_loss_pct:g} %.")
+            reasons.append(f"{fr['lost_pct']:g} % of the frames sent ({fr['lost']} of {fr['good'] + fr['lost']}) never arrived as a good frame - the limit is {max_loss_pct:g} % of frames sent.")
     else:
         tr = m["transfer"]
         val = tr.get(key)
-        label = "The slowest bit" if key == "max" else f"{_plabel(percentile)} of bit changes"
-        basis = "from one Pi to the other" if tr["basis"] == "one_way" else "(estimated as half the round trip of the echo bit)"
+        pn = _pname(percentile)
+        basis = "one-way from this Pi to the other (synced clocks)" if tr["basis"] == "one_way" else "(estimated, about half the round trip of the echo bit)"
         if not tr["n"] and (m.get("echo") or {}).get("unreliable") and tr["basis"] != "one_way":
             reasons.append("The round trip could not be measured reliably (the echo bit kept being interrupted by drop-outs of the link), so there is no bit transfer time to judge.")
         elif not tr["n"] and tr.get("ambiguous"):
@@ -1064,11 +1070,11 @@ def verdict(m: dict, threshold_ms: float, percentile, max_loss_pct: float, max_d
         elif val is None:
             reasons.append(f"Percentile {percentile} is not available for this run.")
         elif val > threshold_ms:
-            reasons.append(f"{label} took {val:g} ms {basis} - the limit is {threshold_ms:g} ms.")
+            reasons.append(f"Bit transfer time {pn} was {val:g} ms {basis} - the limit is {threshold_ms:g} ms.")
         if tr.get("loss_pct", 0) > max_loss_pct:
-            reasons.append(f"{tr['loss_pct']:g} % of the bit changes ({tr['lost']} of {tr['sent']}) did not show up at the far end - the limit is {max_loss_pct:g} %.")
+            reasons.append(f"{tr['loss_pct']:g} % of the bit changes sent ({tr['lost']} of {tr['sent']}) did not show up at the far end - the limit is {max_loss_pct:g} % of bit changes sent.")
     if m["unavail_pct"] > max_down_pct:
-        reasons.append(f"ROK was 0 for {m['unavail_pct']:g} % of the time ({m['rok_drops']} drops, longest {m['longest_outage_ms']:g} ms) - the limit is {max_down_pct:g} %.")
+        reasons.append(f"ROK was 0 (channel down) for {m['unavail_pct']:g} % of the test time ({m['rok_drops']} drops, longest {m['longest_outage_ms']:g} ms) - the limit is {max_down_pct:g} % of the test time.")
     if m["rbad_events"]:
         reasons.append(f"RBAD asserted {m['rbad_events']} time(s): the channel was down for longer than RBAD_PU.")
     return {"pass": not reasons, "reasons": reasons}
@@ -1093,19 +1099,19 @@ def _summary(self: "Emulator", threshold_ms: float = 60.0, percentile=99, max_lo
         tt = [r["t_ms"] for r in rows if not r["lost"] and not r.get("ambiguous")]
         lost, sent, basis = sum(1 for r in rows if r["lost"]), len(rows) - ambiguous, "one_way"
         if ambiguous:
-            note = (f"{ambiguous} bit change(s) were left out of the bit transfer time: the same bit was flipped again before the first change showed up at the "
+            note = (f"{ambiguous} bit change(s) were left out of the bit transfer time (one-way, synced clocks): the same bit was flipped again before the first change showed up at the "
                     "other end (flipped faster than it crosses the link, or a change was lost), so the two could not be matched with certainty.")
     else:
         tt = [r / 2.0 for r in self.rtt_ms]
         lost, sent, basis = (0 if self.codec.trip_frame else self.rtt_alarm_events), self.rtt_n, "rtt_half"
         if far is None:
-            note = "The other Pi's outputs could not be read, so bit transfer time is estimated as half the round trip of the echo bit (TMB%d)." % self.s.echo_bit
+            note = "The other Pi's outputs could not be read, so bit transfer time is estimated (about half the round trip of the echo bit, TMB%d), not measured one-way." % self.s.echo_bit
             if self.codec.trip_frame:
-                note = "The other Pi's outputs could not be read, so the one-way time is estimated as half the round trip (one-way needs GPS time)."
+                note = "The other Pi's outputs could not be read, so the one-way delay is estimated (RTT/2), not measured (a measured one-way delay needs GPS time)."
         elif not one_way_ok:
-            note = "The two Pis' clocks are not synced closely enough to time a bit from one Pi to the other, so bit transfer time is estimated as half the round trip of the echo bit (TMB%d)." % self.s.echo_bit
+            note = "The two Pis' clocks are not synced closely enough to time a bit from one Pi to the other, so bit transfer time is estimated (about half the round trip of the echo bit, TMB%d), not measured one-way." % self.s.echo_bit
             if self.codec.trip_frame:
-                note = "The two Pis' clocks are not synced closely enough for a true one-way time (that needs GPS time), so it is estimated as half the round trip."
+                note = "The two Pis' clocks are not synced closely enough for a measured one-way delay (that needs GPS time), so the one-way delay is estimated (RTT/2)."
     # the echo bit: edges that came back but could not be trusted (drop-outs, lost edges) are discarded, never turned into a number
     echo_n = self.rtt_n
     echo_note = None
@@ -1153,7 +1159,7 @@ def _summary(self: "Emulator", threshold_ms: float = 60.0, percentile=99, max_lo
         "limit_basis": limit_basis if self.codec.trip_frame else None,
         "limit_rtt_ms": (threshold_ms * 2 if limit_basis == "one_way_est" else threshold_ms) if self.codec.trip_frame else None,   # the time limit on the ROUND TRIP scale (the scale the frame results and charts use)
         "framer_resync_chars": self.framer.junk_chars if self.codec.trip_frame else None,
-        "one_way_gps": "one-way needs GPS time (not built in): the one-way figures are round trip / 2" if self.codec.trip_frame else None,
+        "one_way_gps": "a measured one-way delay needs GPS time (not built in): the one-way figures are estimated (RTT/2)" if self.codec.trip_frame else None,
         "trips_seen": len(self.flips),
     }
     if self.codec.trip_frame:

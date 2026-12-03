@@ -34,6 +34,7 @@ Released changes are in [CHANGELOG.md](../CHANGELOG.md); known bugs and unverifi
 - **Higher small-packet rates, IPv6 and VLAN stacks in the generator** — today the Pi's CPU is the limit.
 
 ## Recently shipped
+- **1.14.3** — every delay, rate and limit says what it measures (RTT or one-way with direction, window, unit).
 - **1.14.2** — one theme switch (top of the screen); the duplicate Light / Dark knob on Home is gone.
 - **1.14.1** — fewer, clearer built-in tests; a restarted Pi finds the other again; Pi clocks stay in step, with warnings.
 - **1.14.0** — new look in light and dark, test library, SEL relay-model presets, closer SEL channel behaviour.

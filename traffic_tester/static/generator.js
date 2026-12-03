@@ -9,6 +9,9 @@ import { availHtml, linkDownHtml } from './avail.js';
 
 const TYPES = { udp: 'UDP', tcp: 'TCP', ip: 'Raw IP', l2: 'Raw Ethernet (Layer 2)' };
 const TYPE_TIP = 'UDP / TCP are normal traffic. Raw IP sends your own IP protocol number. Raw Ethernet sends bare frames (needs both Pis on the same Layer-2 network).';
+const RXM_TIP = 'Received throughput: Ethernet frame bytes that arrived, as Mbit/s over the last second (no FCS, preamble or inter-frame gap; TCP: data bytes). Not the offered load.';
+const OWD_TIP = 'One-way delay, sender to receiver: mean over the latest second. Needs both Pis clocks synced (the app checks); blank otherwise.';
+const JIT_TIP = 'Jitter as in RFC 3550: smoothed mean change of the one-way transit time between consecutive packets, in arrival order (gain 1/16). Needs no clock sync. Live: current value; result: average over the test.';
 let G = { profiles: [], selId: null, p: null, conn: loadConn(), off: null, plots: [], sel: 0, edOpen: false, ran: null, ov: {} };
 let navigate = () => { };
 
@@ -104,9 +107,9 @@ const sig = s => [s.type, s.size.mode, s.size.mode === 'fixed' ? s.size.size : s
 const CHIP_SIG = Object.fromEntries(CHIPS.map(c => [c.k, sig({ ...newStream(0), ...c.set, size: { ...newStream(0).size, ...c.set.size } })]));
 const chipOf = s => (CHIPS.find(c => CHIP_SIG[c.k] === sig(s)) || { k: 'custom' }).k;
 const meanSize = s => s.size.mode === 'fixed' ? s.size.size : s.size.mode === 'range' ? (s.size.min + s.size.max) / 2 : 361.5;      // IMIX: 7 x 64, 4 x 594, 1 x 1514
-const ppsOf = s => s.rate.pps != null ? s.rate.pps : s.rate.mbps * 1e6 / 8 / Math.max(1, meanSize(s));
-const mbpsOf = s => s.rate.mbps != null ? s.rate.mbps : s.rate.pps * meanSize(s) * 8 / 1e6;
-const fmtRate = s => s.rate.pps != null ? `${num(s.rate.pps)} pkt/s` : `${s.rate.mbps} Mb/s`;
+const ppsOf = s => s.burst_gap_ms > 0 ? s.burst_packets / (s.burst_gap_ms / 1000) : s.rate.pps != null ? s.rate.pps : s.rate.mbps * 1e6 / 8 / Math.max(1, meanSize(s));      // offered load; with a gap between bursts the rate setting is not used (gen/node.py stream_pps)
+const mbpsOf = s => s.burst_gap_ms > 0 ? ppsOf(s) * meanSize(s) * 8 / 1e6 : s.rate.mbps != null ? s.rate.mbps : s.rate.pps * meanSize(s) * 8 / 1e6;      // Mbit/s of Ethernet frames, no FCS / preamble / gap (TCP: data bytes)
+const fmtRate = s => s.burst_gap_ms > 0 ? `${s.burst_packets} packets every ${+(s.burst_gap_ms / 1000).toFixed(2)} s` : s.rate.pps != null ? `${num(s.rate.pps)} packets/s` : `${s.rate.mbps} Mbit/s`;
 const fmtSize = s => s.type === 'l2' && s.size.mode === 'fixed' ? `Eth ${s.size.size} B` : `${TYPES[s.type] === 'UDP' || TYPES[s.type] === 'TCP' ? TYPES[s.type] : s.type === 'ip' ? 'IP' : 'Eth'} ${s.size.mode === 'fixed' ? s.size.size + ' B' : s.size.mode === 'range' ? `${s.size.min}–${s.size.max} B` : 'IMIX'}`;
 const f2 = v => v == null ? '–' : Number(v).toFixed(2);
 const f1 = v => v == null ? '–' : Number(v).toFixed(1);
@@ -118,7 +121,7 @@ function previewHtml(s) {
   if (s.type === 'tcp') return `<span>TCP connection · each write carries ${s.size.mode === 'fixed' ? s.size.size + ' B' : 'a size you chose'} of data</span>`;
   if (s.type === 'udp' || s.type === 'ip') L.push(['IPv4', 20]); if (s.type === 'udp') L.push(['UDP', 8]); L.push(['TG', 24]);
   const head = L.reduce((a, x) => a + x[1], 0);
-  const tail = s.size.mode === 'fixed' ? `data ${Math.max(0, s.size.size - head)} = ${s.size.size} B` : 'data (sizes vary)';
+  const tail = s.size.mode === 'fixed' ? `data ${Math.max(0, s.size.size - head)} = ${s.size.size} B frame` : 'data (sizes vary)';
   return L.map(x => `${x[0]} ${x[1]}`).join(' › ') + ' › ' + tail;
 }
 
@@ -165,7 +168,7 @@ function rowsHtml(V) {
   const sm = V.sum, k = V.rows.filter(r => V.run ? !(r.n && r.n.on === false) : r.s.enabled !== false).length;
   const have = sm && (V.run || V.res);
   const sumRow = `<tr class="sum"><td></td><td class="nm"><b>${k} stream${k === 1 ? '' : 's'} on</b></td><td class="n p-only">${have ? f2(sm.rx_mbps) : dash}</td><td class="t3"></td><td class="t3"></td>
-    <td class="n t2">${have ? f2(sm.tx_mbps) + ' Mb/s' : dash}</td><td class="n t2">${have ? num(sm.tx_pkts) : dash}</td><td class="n t2">${have ? num(sm.rx_pkts) : dash}</td><td class="n t2">${have ? num(sm.lost) : dash}</td>
+    <td class="n t2">${have ? f2(sm.tx_mbps) + ' Mbit/s sent' : dash}</td><td class="n t2">${have ? num(sm.tx_pkts) : dash}</td><td class="n t2">${have ? num(sm.rx_pkts) : dash}</td><td class="n t2">${have ? num(sm.lost) : dash}</td>
     <td class="n">${have ? f2(sm.loss_pct) : dash}</td><td class="n"></td><td class="n t2"></td><td class="n t2 rxm"><b>${have ? f2(sm.rx_mbps) : dash}</b></td></tr>`;
   return out + sumRow;
 }
@@ -173,7 +176,7 @@ function rowsHtml(V) {
 function tableHtml(V) {
   const note = V.run ? (S.gen.last && S.gen.last.cleared_s != null ? `counters since clear at ${dur(S.gen.last.cleared_s)}` : 'counters since the start') : V.res ? 'numbers of the last run' : 'tap a row to edit';
   return `<div class="panel" data-testid="gen-list"><header><span>Streams</span><small id="gNote">${note}</small></header><div class="gscroll"><table class="ptable gtab">
-    <thead><tr><th class="tg">On</th><th>Stream</th><th class="r p-only">RX Mb/s</th><th class="t3">From → to</th><th class="t3">Type · size</th><th class="r t2">Rate</th><th class="r t2">TX pkts</th><th class="r t2">RX pkts</th><th class="r t2">Lost</th><th class="r">Loss %</th><th class="r">Delay ms</th><th class="r t2">Jitter</th><th class="r t2 rxm">RX Mb/s</th></tr></thead>
+    <thead><tr><th class="tg">On</th><th>Stream</th><th class="r p-only" title="${RXM_TIP}">RX Mbit/s</th><th class="t3">From → to</th><th class="t3" title="Frame size in bytes: Ethernet, without the 4-byte FCS, preamble and gap. TCP: bytes of data per write.">Type · frame size</th><th class="r t2" title="Offered load: what the stream tries to send (a gap between bursts overrides the rate setting).">Offered</th><th class="r t2" title="Packets sent / received (duplicates not counted) in the counting window shown in the note above the table.">TX packets</th><th class="r t2" title="Packets that arrived at the receiver (duplicates not counted).">RX packets</th><th class="r t2" title="Packets sent that did not arrive at the receiver (counted by sequence number, one direction only).">Lost</th><th class="r" title="Packet loss ratio: lost packets as % of packets sent.">Loss % sent</th><th class="r" title="${OWD_TIP}">OWD ms</th><th class="r t2" title="${JIT_TIP}">Jitter ms</th><th class="r t2 rxm" title="${RXM_TIP}">RX Mbit/s</th></tr></thead>
     <tbody id="gRows">${rowsHtml(V)}</tbody></table></div></div>`;
 }
 
@@ -212,7 +215,7 @@ function softRefresh(root) {
 
 function mathLine(s) {
   const g = G.p.gen, len = s.packets ? `${num(s.packets)} packets` : s.duration_s ? `for ${dur(s.duration_s)}` : (!g.duration_s || Steps.isOn(g) ? (Steps.isOn(g) ? 'length set by the steps' : 'until stopped') : `for ${dur(g.duration_s)}`);
-  return `≈ ${num(Math.round(ppsOf(s)))} pkt/s · ${f2(mbpsOf(s))} Mb/s · ${len}`;
+  return `offered ≈ ${num(Math.round(ppsOf(s)))} packets/s · ${f2(mbpsOf(s))} Mbit/s · ${len}`;
 }
 
 // ------------------------------------------------------------------ the editor beside the list (a sheet on a phone)
@@ -233,26 +236,26 @@ function editorHtml(s, i, locked) {
     <h4>What</h4><div class="chips" data-testid="gen-chips">${CHIPS.map(c => `<button type="button" class="chip ${chip === c.k ? 'on' : ''}" data-act="chip" data-k="${c.k}" data-i="${i}" data-testid="gen-chip-${c.k}">${c.label}</button>`).join('')}<button type="button" class="chip ${chip === 'custom' ? 'on' : ''}" data-act="chip" data-k="custom" data-i="${i}" data-testid="gen-chip-custom">Custom</button></div>
     ${bad ? `<p class="why bad" data-testid="gen-stream-${i + 1}-problem" role="alert">${esc(bad)}</p>` : ''}
     <h4>From → to</h4><div class="ends">${endPicker(s, i, 'src', 'From')}<button type="button" class="btn small swap" data-act="swap" data-i="${i}" aria-label="Swap From and To" title="Swap From and To" data-testid="gen-swap">⇄</button>${endPicker(s, i, 'dst', 'To')}</div>
-    <h4>How much</h4>
-    <div class="row how"><input class="big" ${d} data-rate="val" type="number" step="any" min="0" value="${esc(rateVal)}" aria-label="Rate" data-testid="gen-rate"><div class="seg" role="group" aria-label="Unit"><button type="button" class="${rateUnit === 'mbps' ? 'on' : ''}" data-act="unit" data-u="mbps" ${d} data-testid="gen-unit-mbps">Mb/s</button><button type="button" class="${rateUnit === 'pps' ? 'on' : ''}" data-act="unit" data-u="pps" ${d} data-testid="gen-unit-pps">pkt/s</button></div></div>
-    <div class="grid g2">${field('Type', sel(`${d} data-k="type"`, Object.entries(TYPES), s.type), TYPE_TIP)}${field('Packet size', sel(`${d} data-k="size.mode"`, [['fixed', 'Fixed'], ['range', 'Random range'], ['imix', 'IMIX (mixed)']], s.size.mode), 'IMIX = 7 small (64 B), 4 medium (594 B), 1 large (1,514 B) frames: a typical internet mix. Sizes are counted without the 4-byte Ethernet check.')}
-      ${s.size.mode === 'fixed' ? field('Size (bytes)', inp(`${d} data-k="size.size" data-t="num"`, s.size.size, 'number', 'min="24" max="9000"'), 'Whole frame size in bytes. The smallest possible depends on the type (raw 60, UDP 66).') : ''}
-      ${s.size.mode === 'range' ? field('Smallest (bytes)', inp(`${d} data-k="size.min" data-t="num"`, s.size.min, 'number')) + field('Largest (bytes)', inp(`${d} data-k="size.max" data-t="num"`, s.size.max, 'number')) : ''}
+    <h4 title="Offered load: what this stream tries to send. Mbit/s counts Ethernet frame bytes without the 4-byte FCS, preamble and inter-frame gap (TCP: data bytes).">Offered load</h4>
+    <div class="row how"><input class="big" ${d} data-rate="val" type="number" step="any" min="0" value="${esc(rateVal)}" aria-label="Offered load" data-testid="gen-rate"><div class="seg" role="group" aria-label="Unit"><button type="button" class="${rateUnit === 'mbps' ? 'on' : ''}" data-act="unit" data-u="mbps" ${d} data-testid="gen-unit-mbps">Mbit/s</button><button type="button" class="${rateUnit === 'pps' ? 'on' : ''}" data-act="unit" data-u="pps" ${d} data-testid="gen-unit-pps">packets/s</button></div></div>
+    <div class="grid g2">${field('Type', sel(`${d} data-k="type"`, Object.entries(TYPES), s.type), TYPE_TIP)}${field('Frame size', sel(`${d} data-k="size.mode"`, [['fixed', 'Fixed'], ['range', 'Random range'], ['imix', 'IMIX (mixed)']], s.size.mode), 'Sizes are Ethernet frame bytes without the 4-byte FCS (TCP: bytes of data per write). IMIX = 7 small (64 B), 4 medium (594 B), 1 large (1,514 B) frames: a typical internet mix.')}
+      ${s.size.mode === 'fixed' ? field(s.type === 'tcp' ? 'Size (bytes of data per write)' : 'Frame size (bytes)', inp(`${d} data-k="size.size" data-t="num"`, s.size.size, 'number', 'min="24" max="9000"'), 'Ethernet frame from destination MAC to the end of the data, in bytes; the 4-byte FCS, preamble and inter-frame gap are not counted. The smallest possible depends on the type (raw 60, UDP 66; TCP 24 bytes of data).') : ''}
+      ${s.size.mode === 'range' ? field('Smallest frame (bytes)', inp(`${d} data-k="size.min" data-t="num"`, s.size.min, 'number')) + field('Largest frame (bytes)', inp(`${d} data-k="size.max" data-t="num"`, s.size.max, 'number')) : ''}
       ${field('Packets per burst', inp(`${d} data-k="burst_packets" data-t="num"`, s.burst_packets, 'number', 'min="1"'), 'Packets sent back to back in one go. 1 = evenly spaced.')}
-      ${field('Gap between bursts (ms)', inp(`${d} data-k="burst_gap_ms" data-t="num"`, s.burst_gap_ms, 'number', 'min="0" step="any"'), '0 = keep the rate steady. More than 0 = send each burst at full speed, then wait this long.')}</div>
-    <p class="math mono" id="gMath">${esc(mathLine(s))}</p>
+      ${field('Gap between bursts (ms)', inp(`${d} data-k="burst_gap_ms" data-t="num"`, s.burst_gap_ms, 'number', 'min="0" step="any"'), '0 = keep the rate steady. More than 0 = send each burst at full speed, then wait this long; the offered load is then packets per burst divided by this gap, and the rate above is not used.')}</div>
+    <p class="math mono" id="gMath" title="Offered load of this stream: packets/s and Mbit/s of Ethernet frames (no FCS, preamble or gap).">${esc(mathLine(s))}</p>
     <details class="gmore" ${bursts || s.duration_s || s.packets || s.start_offset_s > 0 || s.vlan ? 'open' : ''}><summary data-testid="gen-more-options"><b>More options</b><span>${esc(moreSum)}</span></summary><div class="grid g2" style="margin-top:8px">
       ${field('This stream runs for (seconds)', inp(`${d} data-k="duration_s" data-t="nul"`, s.duration_s, 'number', 'min="1" step="any" placeholder="whole test"'))}
       ${field('Or stop after (packets)', inp(`${d} data-k="packets" data-t="nul"`, s.packets, 'number', 'min="1" placeholder="no limit"'))}
       ${field('Start after (seconds)', inp(`${d} data-k="start_offset_s" data-t="num"`, s.start_offset_s, 'number', 'min="0" step="any"'))}
-      ${field('Round-trip probes per second', inp(`${d} data-k="rtt_probe_pps" data-t="num"`, s.rtt_probe_pps, 'number', 'min="0"'), 'A few packets per second are echoed back to measure round-trip time. 0 = off. (Not for TCP.)')}
+      ${field('Round-trip probes per second', inp(`${d} data-k="rtt_probe_pps" data-t="num"`, s.rtt_probe_pps, 'number', 'min="0"'), 'A few packets per second are echoed back by the far Pi to measure round-trip time (RTT): sender stamp, echo, sender stops the clock, so no clock sync is needed. 0 = off. (Not for TCP.)')}
       ${s.type !== 'l2' ? field('Priority (DSCP 0-63)', inp(`${d} data-k="dscp" data-t="num"`, s.dscp, 'number', 'min="0" max="63"'), 'dscp') + field('TTL', inp(`${d} data-k="ttl" data-t="num"`, s.ttl, 'number', 'min="1" max="255"')) : ''}
       ${s.type === 'udp' || s.type === 'tcp' ? field('Port', inp(`${d} data-k="dst_port" data-t="nul"`, s.dst_port, 'number', 'placeholder="automatic"')) : ''}
       ${s.type === 'ip' ? field('IP protocol number', inp(`${d} data-k="ip_proto" data-t="num"`, s.ip_proto, 'number', 'min="0" max="255"')) : ''}
       ${s.type === 'l2' ? field('Destination MAC', inp(`${d} data-k="dst_mac" placeholder="other Pi (automatic)"`, s.dst_mac)) + field('EtherType (decimal)', inp(`${d} data-k="ethertype" data-t="num"`, s.ethertype, 'number'), '34997 = 0x88B5, an Ethernet type reserved for local experiments.') +
         `<label class="chk"><input type="checkbox" ${d} data-k="vlan" ${s.vlan ? 'checked' : ''}> VLAN tag</label>` + field('VLAN id', inp(`${d} data-k="vlan_id" data-t="num"`, s.vlan_id, 'number', 'min="0" max="4094"')) + field('VLAN priority (0-7)', inp(`${d} data-k="vlan_prio" data-t="num"`, s.vlan_prio, 'number', 'min="0" max="7"')) : ''}
     </div></details>
-    <div class="prev mono" id="gPrev" data-testid="gen-preview">${previewHtml(s)}</div>
+    <div class="prev mono" id="gPrev" data-testid="gen-preview" title="Layers of one frame, in bytes. TG = this app's own 24-byte header (stream, sequence number, send time). The frame size excludes the 4-byte FCS, preamble and inter-frame gap.">${previewHtml(s)}</div>
   </div>`;
 }
 
@@ -267,13 +270,13 @@ function settingsHtml() {
     <div class="grid g3">
       ${stepsOn ? '' : field('Test length', sel('data-glen="mode" data-testid="gen-length-mode"', [['until', 'Until stopped'], ['fixed', 'A set time']], g.duration_s ? 'fixed' : 'until'), 'Until stopped: the streams send until you press Stop (the result covers the time they ran). A set time ends by itself.')}
       ${stepsOn || !g.duration_s ? '' : field('Seconds', inp('data-g="duration_s" data-testid="gen-length"', g.duration_s, 'number', 'step="any" min="1"'))}
-      ${field('Lost packets must be under (%)', inp('data-rule="max_loss_pct"', r.max_loss_pct, 'number', 'step="any" min="0" placeholder="no limit"'), 'loss')}
-      ${field('Delay must be under (ms)', inp('data-rule="max_latency_ms"', r.max_latency_ms, 'number', 'step="any" min="0" placeholder="no limit"'), 'One-way delay of packets from sender to receiver. Needs both Pis\' clocks synced (the app checks).')}
-      ${field('…measured at', sel('data-rule="latency_percentile" data-t="num"', [[50, 'Typical (p50)'], [95, 'p95'], [99, 'p99 (recommended)'], [100, 'Slowest (max)']], r.latency_percentile), 'p99')}
-      ${field('Jitter must be under (ms)', inp('data-rule="max_jitter_ms"', r.max_jitter_ms, 'number', 'step="any" min="0" placeholder="no limit"'), 'jitter')}
-      ${field('Throughput at least (Mb/s)', inp('data-rule="min_throughput_mbps"', r.min_throughput_mbps, 'number', 'step="any" min="0" placeholder="no limit"'), 'Total received rate across all streams.')}
-      ${stepsOn ? '' : field('Availability at least (%)', inp('data-rule="min_availability_pct"', r.min_availability_pct, 'number', 'step="any" min="0" max="100" placeholder="no limit"'), 'Share of the time that was not unavailable. Unavailable time starts after 10 seconds in a row that each lose 30 % or more.')}
-      ${stepsOn ? '' : field('Longest outage under (ms)', inp('data-rule="max_outage_ms"', r.max_outage_ms, 'number', 'step="any" min="1" placeholder="no limit"'), 'Maximum recovery time: the longest time in which nothing arrived.')}
+      ${field('Packet loss at most (% of packets sent)', inp('data-rule="max_loss_pct"', r.max_loss_pct, 'number', 'step="any" min="0" placeholder="no limit"'), 'Packet loss ratio: packets sent that never arrived at the receiver (counted by sequence number, one direction), as a share of the packets sent. Checked for every stream.')}
+      ${field(r.latency_basis === 'half_rtt' ? 'One-way delay (est. RTT/2) at most (ms)' : 'One-way delay at most (ms)', inp('data-rule="max_latency_ms"', r.max_latency_ms, 'number', 'step="any" min="0" placeholder="no limit"'), r.latency_basis === 'half_rtt' ? 'ESTIMATED one-way delay: half the round-trip time of the echo probes. It assumes both directions are equal; it is not a measured one-way figure. No clock sync needed.' : 'Measured one-way delay of packets from sender to receiver. Needs both Pis\' clocks synced (NTP, PTP or GPS; the app checks); accuracy is limited by the clock offset.')}
+      ${field('…compared at', sel('data-rule="latency_percentile" data-t="num"', [[50, 'Median (p50)'], [95, 'p95'], [99, 'p99 (recommended)'], [100, 'Slowest packet (max)']], r.latency_percentile), 'Which figure is compared with the delay limit. p99: 99 out of 100 packets were at least this fast, the slowest 1 in 100 are ignored. Percentiles cover every packet of the test (log histogram, about 3 % resolution).')}
+      ${field('Jitter at most (ms, RFC 3550)', inp('data-rule="max_jitter_ms"', r.max_jitter_ms, 'number', 'step="any" min="0" placeholder="no limit"'), JIT_TIP)}
+      ${field('Received throughput at least (Mbit/s)', inp('data-rule="min_throughput_mbps"', r.min_throughput_mbps, 'number', 'step="any" min="0" placeholder="no limit"'), 'Received rate averaged over the test, all streams added: Ethernet frame bytes that arrived (no FCS, preamble or inter-frame gap; TCP: data bytes). Not the offered load.')}
+      ${stepsOn ? '' : field('Availability at least (% of test time)', inp('data-rule="min_availability_pct"', r.min_availability_pct, 'number', 'step="any" min="0" max="100" placeholder="no limit"'), 'Share of the measured seconds that were not unavailable time. ITU-T G.826 idea applied to packets (our rule, not a G.826 measurement): a second that loses 30 % or more of its packets is a severely errored second; 10 of them in a row start unavailable time, 10 seconds that are not severely errored in a row end it.')}
+      ${stepsOn ? '' : field('Longest outage at most (ms)', inp('data-rule="max_outage_ms"', r.max_outage_ms, 'number', 'step="any" min="1" placeholder="no limit"'), 'Maximum recovery time. An outage is a silence at the receiver longer than 3 send intervals (at least 20 ms) in which no packet of the stream arrived; the longest one is compared with this.')}
     </div></div></div>
   <details class="panel gpis" open data-testid="gen-pis"><summary data-testid="gen-pis-summary"><span>Pis and link</span><small data-testid="gen-pis-count" role="status">${EP.loaded ? (EP.peers.length ? `${EP.peers.length} other Pi${EP.peers.length > 1 ? 's' : ''} on this network` : 'No other Pi found yet') : 'Looking for other Pis…'}</small></summary><div class="pbody">
     <p class="muted">Each stream picks where it starts (From) and where it ends (To). Pis on this network appear in the lists by themselves; a Pi that does not show up can be added by its IP address.</p>
@@ -427,10 +430,10 @@ async function click(ev, root) {
 const PAL = ['#0f766e', '#2563eb', '#d97706', '#9333ea', '#dc2626', '#0891b2', '#65a30d', '#db2777'];
 function liveHtml() {
   return `${stateBar('RUNNING', 'you can leave this page; it keeps going')}<div id="lampLine" data-testid="run-lamp"></div>
-  <div class="gtiles" data-testid="gen-tiles"><div><small>TX frames</small><b id="gTx">–</b><span id="gTxs"></span></div><div><small>RX frames</small><b id="gRx">–</b><span id="gRxs"></span></div><div><small>Lost</small><b id="gLost">–</b><span id="gLosts"></span></div><div><small>RX rate</small><b id="gRate">–</b><span>Mb/s</span></div></div>
+  <div class="gtiles" data-testid="gen-tiles"><div><small>Packets sent</small><b id="gTx">–</b><span id="gTxs"></span></div><div><small>Packets received</small><b id="gRx">–</b><span id="gRxs"></span></div><div><small>Packets lost</small><b id="gLost">–</b><span id="gLosts"></span></div><div title="${RXM_TIP}"><small>Received rate</small><b id="gRate">–</b><span>Mbit/s</span></div></div>
   <div id="gDown"></div><div id="gStepsLive" data-testid="gen-steps-live"></div>
-  <div class="panel"><header><span>RX rate per stream</span><small id="gLeg1"></small></header><div id="gC1" class="chart"></div></div>
-  <div class="panel"><header><span>Delay per stream</span><small id="gLeg2">ms, one-way</small></header><div id="gC2" class="chart"></div></div>`;
+  <div class="panel"><header><span>Received rate per stream</span><small id="gLeg1"></small></header><div id="gC1" class="chart"></div></div>
+  <div class="panel"><header><span>One-way delay per stream</span><small id="gLeg2" title="${OWD_TIP}">ms, mean per second · needs synced clocks</small></header><div id="gC2" class="chart"></div></div>`;
 }
 const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 function liveInit() {
@@ -441,9 +444,9 @@ function liveInit() {
   const names = rowsView().rows.map(r => r.s.name);
   const mk = (el, label) => { const w = Math.max(200, el.clientWidth); const ser = Array.from({ length: nst }, (_, k) => ({ label: names[k] || `Stream ${k + 1}`, stroke: PAL[k % PAL.length], width: 1.6, points: { show: false }, spanGaps: false }));
     const p = new uPlot({ plugins: [markPlugin(() => S.live.marks)], width: w, height: 200, padding: [8, 8, 0, 0], legend: { show: false }, scales: { x: { time: false }, y: { range: (u, a, b) => [0, Math.max(1, (b || 0) * 1.15)] } }, axes: [{ ...axis, label: 'seconds' }, { ...axis, label, size: 56 }], series: [{ label: 'Time' }, ...ser] }, [[], ...ser.map(() => [])], el); G.plots.push(p); return p; };
-  G.c1 = mk($('#gC1'), 'Mb/s'); G.c2 = mk($('#gC2'), 'ms');
+  G.c1 = mk($('#gC1'), 'Mbit/s'); G.c2 = mk($('#gC2'), 'ms');
   const leg = names.map((n, k) => `<span><span aria-hidden="true" style="color:${PAL[k % PAL.length]}">▬</span> ${esc(n)}</span>`).join(' ');
-  $('#gLeg1').innerHTML = leg + ' · Mb/s';
+  $('#gLeg1').innerHTML = leg + ' · Mbit/s';
   liveUpdate();
 }
 function liveUpdate() {
@@ -453,9 +456,9 @@ function liveUpdate() {
   if ($('#gDown')) $('#gDown').innerHTML = linkDownHtml(e, ((S.live.profile && S.live.profile.gen) || G.p.gen).streams.filter(x => x.enabled !== false));
   if (e.steps || $('#gStepsLive').firstChild) Steps.live($('#gStepsLive'), e);
   const sm = e.sum || { tx_pkts: e.tx_pkts, rx_pkts: e.rx_pkts, lost: e.lost, rx_mbps: e.rx_mbps, loss_pct: 0 };
-  $('#gTx').textContent = num(sm.tx_pkts); $('#gTxs').textContent = `${num(e.tx_pps)} /s`;
-  $('#gRx').textContent = num(sm.rx_pkts); $('#gRxs').textContent = `${num(e.rx_pps)} /s`;
-  $('#gLost').textContent = num(sm.lost); $('#gLost').parentElement.className = sm.lost ? 'bad' : ''; $('#gLosts').textContent = `${f2(sm.loss_pct)} %`;
+  $('#gTx').textContent = num(sm.tx_pkts); $('#gTxs').textContent = `${num(e.tx_pps)} packets/s`;
+  $('#gRx').textContent = num(sm.rx_pkts); $('#gRxs').textContent = `${num(e.rx_pps)} packets/s`;
+  $('#gLost').textContent = num(sm.lost); $('#gLost').parentElement.className = sm.lost ? 'bad' : ''; $('#gLosts').textContent = `${f2(sm.loss_pct)} % of sent`;
   $('#gRate').textContent = f2(sm.rx_mbps);
   if (G.c1 && g.sr) { const n = G.nst; G.c1.setData([g.xs, ...Array.from({ length: n }, (_, k) => g.sr[k] || [])]); G.c2.setData([g.xs, ...Array.from({ length: n }, (_, k) => g.sl[k] || [])]); }
 }
@@ -468,7 +471,7 @@ function resultHtml() {
   <div id="gStepsRes"></div>
   <div class="row" style="margin-bottom:16px"><button class="btn primary" data-act="results">See full results →</button><button class="btn" data-act="again">Run another</button></div>`;
   return `<div class="banner ${v.pass ? 'pass' : 'fail'}"><div class="big">${v.pass ? '✓ PASS' : '✕ FAIL'}</div><div><b>${v.pass ? 'The link carried this traffic within your limits.' : 'The link did not meet your limits.'}</b>${d.status === 'stopped' ? ' <small>(stopped early)</small>' : ''}${v.reasons.length ? '<ul>' + v.reasons.map(r => `<li>${esc(r)}</li>`).join('') + '</ul>' : ''}</div></div>
-  <div class="grid g4" style="margin-bottom:12px"><div class="stat"><small>Sent</small><b>${t.tx_mbps}</b><span>Mb/s · ${num(t.tx_pkts)} packets</span></div><div class="stat"><small>Received</small><b>${t.rx_mbps}</b><span>Mb/s · ${num(t.rx_pkts)} packets</span></div><div class="stat ${t.lost ? 'bad' : 'good'}"><small>Lost</small><b>${num(t.lost)}</b><span>${pct(t.loss_pct)}</span></div><div class="stat"><small>Delay p99</small><b>${t.lat_ms ? ms(t.lat_ms.p99) : 'n/a'}</b><span>${t.lat_ms ? 'one-way' : 'clocks not synced'}</span></div></div>
+  <div class="grid g4" style="margin-bottom:12px"><div class="stat" title="Sent rate averaged over the test: Ethernet frame bytes (no FCS, preamble or inter-frame gap; TCP: data bytes)."><small>Sent</small><b>${t.tx_mbps}</b><span>Mbit/s · ${num(t.tx_pkts)} packets</span></div><div class="stat" title="${RXM_TIP}"><small>Received</small><b>${t.rx_mbps}</b><span>Mbit/s · ${num(t.rx_pkts)} packets</span></div><div class="stat ${t.lost ? 'bad' : 'good'}" title="Packets sent that never arrived, counted by sequence number."><small>Lost</small><b>${num(t.lost)}</b><span>${pct(t.loss_pct)} of sent</span></div><div class="stat" title="${OWD_TIP}"><small>One-way delay p99</small><b>${t.lat_ms ? ms(t.lat_ms.p99) : 'n/a'}</b><span>${t.lat_ms ? 'all streams, whole test' : 'clocks not synced'}</span></div></div>
   ${availHtml(s)}
   <div class="row" style="margin-bottom:16px"><button class="btn primary" data-act="results">See full results →</button><button class="btn" data-act="again">Run another</button></div>`;
 }

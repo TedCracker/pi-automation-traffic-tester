@@ -109,7 +109,7 @@ def main():
         # ---- what it shows
         check("shows which port you are connected through", "eth0 (Ethernet, Internet + Test)" in pg.inner_text(T("net-through")), pg.inner_text(T("net-through")))
         live = pg.inner_text(T("net-live-eth0"))
-        check("live link, speed and IP per port", "link up" in live and "1000 Mb/s" in live and "192.168.1.50" in live and "no cable" in pg.inner_text(T("net-live-eth1")), live)
+        check("live link, speed and IP per port", "link up" in live and "1000 Mbit/s" in live and "192.168.1.50" in live and "no cable" in pg.inner_text(T("net-live-eth1")), live)
         check("'you are here' marks eth0 only", pg.locator(T("net-you-eth0")).count() == 1 and pg.locator(T("net-you-eth1")).count() == 0)
         check("Wi-Fi: current mode explained in plain words", "joined" in pg.inner_text(T("net-wifi-now")).lower() and "HomeNet" in pg.inner_text(T("net-wifi-now")), pg.inner_text(T("net-wifi-now")))
         audit(pg, "375px card")

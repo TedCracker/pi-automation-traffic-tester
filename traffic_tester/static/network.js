@@ -10,7 +10,7 @@ let pend = null, offline = false, hint = '', lastEventAt = 0, seenPending = fals
 
 const bytes = s => new TextEncoder().encode(s).length;
 const val = (id, root = host) => { const e = $('#' + id, root); return e ? e.value.trim() : ''; };
-const linkText = p => p.link ? `<span class="net-up">link up${p.speed_mbps ? ' · ' + p.speed_mbps + ' Mb/s' : ''}</span>` : '<span class="net-down">no cable</span>';
+const linkText = p => p.link ? `<span class="net-up">link up${p.speed_mbps ? ' · ' + p.speed_mbps + ' Mbit/s' : ''}</span>` : '<span class="net-down">no cable</span>';
 
 // ------------------------------------------------------------------ the countdown banner (everywhere in the app, not only on Settings)
 export function initNetworkBanner() { startBanner(); }

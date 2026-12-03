@@ -121,8 +121,11 @@ def _run_summary_line(run: dict) -> str:
         r = s.get("rtt_ms") or {}
         if not v:
             return f"{head}; no verdict. {s.get('error') or ''}".strip()
-        parts = [f"verdict {'PASS' if v.get('pass') else 'FAIL'}", f"limit {s.get('threshold_ms')} ms", f"p50 {_fmt_ms(r.get('p50'))}", f"p95 {_fmt_ms(r.get('p95'))}", f"p99 {_fmt_ms(r.get('p99'))}",
-                 f"slowest {_fmt_ms(r.get('max'))}", f"lost {s.get('lost')} of {s.get('sent')} sent ({s.get('loss_pct')} %)", f"over the limit {s.get('over_threshold')}"]
+        up = s.get("basis") == "up" and bool(s.get("up_ms"))            # judged on the one-way delay (synced clocks) instead of the round-trip time
+        r = (s.get("up_ms") or {}) if up else r
+        q, qual = ("OWD", "one-way delay") if up else ("RTT", "RTT")
+        parts = [f"verdict {'PASS' if v.get('pass') else 'FAIL'}", f"limit {s.get('threshold_ms')} ms {qual}", f"{q} p50 {_fmt_ms(r.get('p50'))}", f"{q} p95 {_fmt_ms(r.get('p95'))}", f"{q} p99 {_fmt_ms(r.get('p99'))}",
+                 f"{q} max: slowest {_fmt_ms(r.get('max'))}", f"lost {s.get('lost')} of {s.get('sent')} messages sent ({s.get('loss_pct')} %; no echo within the timeout)", f"late messages ({qual} above the limit): over the limit {s.get('over_threshold')}"]
         txt = f"{head}: " + ", ".join(parts) + "."
         if v.get("reasons"):
             txt += " Reasons: " + "; ".join(v["reasons"]) + "."
@@ -130,7 +133,7 @@ def _run_summary_line(run: dict) -> str:
     if kind == "generator":
         t = s.get("totals") or {}
         v = s.get("verdict") or {}
-        txt = f"{head}: verdict {'PASS' if v.get('pass') else 'FAIL' if v else 'none'}, sent {t.get('tx_mbps')} Mb/s, received {t.get('rx_mbps')} Mb/s, lost {t.get('lost')} ({t.get('loss_pct')} %)."
+        txt = f"{head}: verdict {'PASS' if v.get('pass') else 'FAIL' if v else 'none'}, sent (offered load) {t.get('tx_mbps')} Mbit/s, received (throughput) {t.get('rx_mbps')} Mbit/s, packets lost {t.get('lost')} (packet loss ratio {t.get('loss_pct')} % of packets sent)."
         if v.get("reasons"):
             txt += " Reasons: " + "; ".join(v["reasons"]) + "."
         return txt
@@ -372,7 +375,7 @@ def build_doc(st, app, authed: bool = True) -> Doc:
         ])
     # a. about
     a = doc.add(Section("about", "1. What this is"))
-    a.p("Pi Automation Traffic Tester measures how fast and reliably a communications link carries small protection-style messages and ordinary traffic. Typical use: a utility checks that a cellular / radio link (for example a 5G router) delivers a 'trip' signal between a DER site and the substation within 60 ms. Two or more Raspberry Pis are used (one Pi can test its links to several others at once). Every Pi is the same: it always answers test messages (the 'reflector', UDP and TCP port 20500). Each test is set on one page with four rows: the Port of this Pi, the Protocol, From → To (this Pi and one or SEVERAL far Pis, ticked from a list; every ticked Pi is one 'link') with a Direction: ⇄ Round trip (the far end sends every message straight back; the classic test), → One way, or ⇆ Both ways (⇅ Swap reverses who sends), and the Traffic (rate, length, pass limit). The sending Pi measures the delay of every message and gives a PASS or FAIL for the whole test and for each link.")
+    a.p("Pi Automation Traffic Tester measures how fast and reliably a communications link carries small protection-style messages and ordinary traffic. Typical use: a utility checks that a cellular / radio link (for example a 5G router) delivers a 'trip' signal between a DER site and the substation within 60 ms. Two or more Raspberry Pis are used (one Pi can test its links to several others at once). Every Pi is the same: it always answers test messages (the 'reflector', UDP and TCP port 20500). Each test is set on one page with four rows: the Port of this Pi, the Protocol, From → To (this Pi and one or SEVERAL far Pis, ticked from a list; every ticked Pi is one 'link') with a Direction: ⇄ Round trip (the far end sends every message straight back; the classic test), → One way, or ⇆ Both ways (⇅ Swap reverses who sends), and the Traffic (send interval, length, pass limit). The sending Pi measures the round-trip time (RTT) of every message, or the one-way delay of a one-way test, and gives a PASS or FAIL for the whole test and for each link.")
     a.p("Pis have names (default: the host name, e.g. pi1, pi2; changed in Settings). They find each other on the network by themselves, or you add one by its IP address; the list is the tick list under 'To' on the New test page (and the From / To lists of the Generator). A serial port or a raw Ethernet port can only do one thing at a time, so it is claimed per test, and a clear 'busy' message appears if it is in use.")
     a.ul([K.KIND_ABOUT[k] for k in profile_kinds()])
     a.p("Link types for trip tests: " + "; ".join(K.TRANSPORT_ABOUT[t] for t in transports() if t not in ("generator", "sniffer")) + ".")
@@ -388,11 +391,11 @@ def build_doc(st, app, authed: bool = True) -> Doc:
         qs.ol(recipe_steps(by_id[rid], labels))
     qs.p("The other Pi is not in the 'To' list? Click '＋ Add a Pi by IP' under the list (selector [data-testid=\"nt-add-pi\"]), type its IP address (for example 192.168.1.51) in 'IP address or name' and click 'Add this Pi'. Full steps: recipe 'Add another Pi to the list'. Two or more far Pis: tick them all (recipe 'One Pi to two or more Pis').")
     qs.h3("Read the result of a test")
-    qs.p("Open Results (selector [data-testid=\"tab-results\"]). The list of tests is at the top and the newest test is open below it. (Right after a test the verdict is also on the Run screen.) The banner says ✓ PASS or ✕ FAIL with the reasons. Key tiles: p99 (99 out of 100 messages were at least this fast; compare with the limit, default 60 ms), Lost (no reply in time), Over the limit (late). A test with several links (Both ways, or one Pi to several Pis) is one entry that opens to a table of links and one line per link. Common causes of a FAIL are in section 6.")
+    qs.p("Open Results (selector [data-testid=\"tab-results\"]). The list of tests is at the top and the newest test is open below it. (Right after a test the verdict is also on the Run screen.) The banner says ✓ PASS or ✕ FAIL with the reasons. Key tiles: RTT p99 (99 out of 100 round trips were at or under it; compare with the limit, default 60 ms RTT; 'OWD p99' for a one-way test), Lost messages (no echo within the timeout, % of messages sent), Late messages (arrived, but RTT above the limit). A test with several links (Both ways, or one Pi to several Pis) is one entry that opens to a table of links and one line per link. Common causes of a FAIL are in section 6.")
     qs.p("PDF of a test: right after it ends click '📄 PDF report' on the Run screen (selector [data-testid=\"run-pdf-report\"]); later open Results, click the test's row, and click '📄 PDF report' in its 'Export this test' row. The first '📄 PDF report' at the top of Results covers the whole session.")
     qs.h3("Orbit radio test: packetization, data use, busy hours")
     qs.p("For the DER transfer trip - Orbit radio test: set each radio to send ONE message per packet (character timeout about 2 character times, around 1 ms at 19200 baud; packet size = the 19-byte frame). The Pi never changes the radio: type what you set into 'Radio serial packetization' on the New test page (selectors [data-testid=\"setup-character-timeout-ms\"], [data-testid=\"setup-packet-size-bytes\"], [data-testid=\"setup-serial-mode\"], [data-testid=\"setup-note-optional\"]); it is stored with every run and shown on Results ([data-testid=\"radio-line\"]), the PDF and the CSV/JSON exports, or 'radio packetization not recorded' when empty. Results warns 'the radio seems to be bundling messages' when frames arrive in bursts or round trips sit at fixed steps ([data-testid=\"bundling-line\"]).")
-    qs.p("Data use: the New test page and Results show the payload figure (about 2 KB/s each way, about 5 GB per 30 days each way at 19200 baud) AND the over-the-air figure, which is 2.5 to 3 times larger because every packet carries IP/UDP (28 bytes) or IP/TCP (40 bytes) headers at one frame per packet. Compare the over-the-air figure with the data plan: the Pi cannot see the plan. Runs of an hour or more also show delay, lost frames and outages per hour of day and weekday vs weekend ([data-testid=\"hourly-table\"]) and the busy hours the run covered ([data-testid=\"when-line\"]).")
+    qs.p("Data use: the New test page and Results show the payload figure (about 2 KB/s each way, about 5 GB per 30 days each way at 19200 baud) AND the over-the-air figure, which is 2.5 to 3 times larger because every packet carries IP/UDP (28 bytes) or IP/TCP (40 bytes) headers at one frame per packet. Compare the over-the-air figure with the data plan: the Pi cannot see the plan. Runs of an hour or more also show the round-trip time (RTT), lost frames and outages per hour of day and weekday vs weekend ([data-testid=\"hourly-table\"]) and the busy hours the run covered ([data-testid=\"when-line\"]).")
     qs.p("Coverage over days: on the New test page click '🔁 Repeat…' (selector [data-testid=\"nt-repeat\"]) to repeat the test every N hours, or at fixed times of day, on every day, weekdays or weekends. The schedule survives a reboot. Results then has a 'Scheduled repeats' card with a combined summary (worst values of any run, by time of day) and a PDF.")
     qs.p("If you cannot click: tell the user which tab and button to use, quoting the exact labels above.")
     # c. screens
@@ -406,7 +409,7 @@ def build_doc(st, app, authed: bool = True) -> Doc:
             sc.table(["Selector (data-testid)", "Exact label", "What it does"], [[f'[data-testid="{t}"]', l, w] for t, l, w in v["controls"]])
     sc.h3("Always present (lamp strip, tabs and footer)")
     sc.table(["Selector (data-testid)", "Exact label", "What it does"], [[f'[data-testid="{t}"]', l, w] for t, l, w in K.TOP_CONTROLS] + [["[data-testid=\"foot-ai-guide\"]", "AI guide", "Footer link to this guide (also inside the hidden 'For AI assistants' note and in Settings)."], ["[data-testid=\"foot-about\"]", "About", "Footer link to the About screen."]])
-    sc.p("Renamed or removed controls (for assistants that remember an older version of this app, which had a three-step Setup with 'Send from' / 'Send to' pickers and a 'Create custom test' form): [data-testid=\"setup-from\"], [data-testid=\"setup-to\"], [data-testid=\"setup-to-host\"], [data-testid=\"setup-endpoints\"] and [data-testid=\"custom-endpoints\"] are now row 3 of the New test page ('From' = nt-here, 'To' = the tick list nt-far-<name of the other Pi>, typed address = nt-far-host). [data-testid=\"setup-direction-round_trip\"], [data-testid=\"setup-direction-forward\"], [data-testid=\"setup-direction-reverse\"] and [data-testid=\"setup-direction-both\"] are now nt-dir-round_trip, nt-dir-one_way (the other way: nt-swap) and nt-dir-both. [data-testid=\"setup-check\"] ('↻ Check again') is gone: the check runs by itself and its rows are in [data-testid=\"setup-checks\"]. [data-testid=\"setup-from-serial-port\"], [data-testid=\"setup-to-serial-port\"] and [data-testid=\"setup-from-iface\"] are now the port chips of row 1 (nt-port-<port name>) and 'Port on <far Pi>' (nt-far-port). 'Step 1 / 2 / 3', 'Continue with …', 'Review settings', '← Back' and '▶ Start test' are replaced by the four rows and ▶ Start (nt-start); 'Save and run pre-flight' by '💾 Save' (nt-save).")
+    sc.p("Renamed or removed controls (for assistants that remember an older version of this app, which had a three-step Setup with 'Send from' / 'Send to' pickers and a 'Create custom test' form): [data-testid=\"setup-from\"], [data-testid=\"setup-to\"], [data-testid=\"setup-to-host\"], [data-testid=\"setup-endpoints\"] and [data-testid=\"custom-endpoints\"] are now row 3 of the New test page ('From' = nt-here, 'To' = the tick list nt-far-<name of the other Pi>, typed address = nt-far-host). [data-testid=\"setup-direction-round_trip\"], [data-testid=\"setup-direction-forward\"], [data-testid=\"setup-direction-reverse\"] and [data-testid=\"setup-direction-both\"] are now nt-dir-round_trip, nt-dir-one_way (the other way: nt-swap) and nt-dir-both. [data-testid=\"setup-check\"] ('↻ Check again') is gone: the check runs by itself and its rows are in [data-testid=\"setup-checks\"]. [data-testid=\"setup-from-serial-port\"], [data-testid=\"setup-to-serial-port\"] and [data-testid=\"setup-from-iface\"] are now the port chips of row 1 (nt-port-<port name>) and 'Port on <far Pi>' (nt-far-port). 'Step 1 / 2 / 3', 'Continue with …', 'Review settings', '← Back' and '▶ Start test' are replaced by the four rows and ▶ Run test (nt-start); 'Save and run pre-flight' by '💾 Save' (nt-save). Labels renamed with the measurement wording (the control ids follow the label): setup-pass-delay-within-ms is now setup-pass-limit-round-trip-time-rtt-ms (or -one-way-delay-ms, -one-way-delay-est-rtt-2-ms, -bit-transfer-time-ms, as the test's pass limit is held against RTT, one-way delay, RTT/2 or bit transfer time), setup-judged-on is setup-percentile-held-to-the-limit, setup-loss-allowed is setup-loss-allowed-of-messages-sent, setup-give-up-after-ms is setup-timeout-lost-if-no-echo-within-ms, setup-send-a-message-every-value / -unit are setup-send-interval-value / -unit, setup-quiet-gaps-to-test-s-comma-separated is setup-quiet-periods-to-test-s-of-silence-comma-sep, setup-background-load-mb-s is setup-background-load-mbit-s-udp-payload, and on the Generator generator-packet-size--s<n> is generator-frame-size--s<n>.")
     sc.p("The dark strip at the top shows this Pi's name and six status lamps: PEER, CLK, ETH, SER, PI, CAP (grey = nothing to judge, green = fine, amber = look, red = broken); tap a lamp for one line about it. At its right (wide screens) the installed version (tap: About) and a small dot (green = live connection up). The footer holds About, AI guide, the light/dark switch (◐) and, when a web password is set, 'Signed in' with 'Sign out'. The long 'For AI assistants' note is still in the page but no longer drawn on screen, and after an update a one-line 'Updated to vX · what's new' shows once.")
     pr = doc.sections[-1]
     pr.h3("Ready-made tests (presets) - generated from the app")
@@ -427,7 +430,7 @@ def build_doc(st, app, authed: bool = True) -> Doc:
         rc.ol(recipe_steps(rec, labels))
     # e. results
     rs = doc.add(Section("results", "6. How to read results, and what to try when a test fails"))
-    rs.p("Pass rule of a trip test: PASS when the chosen percentile (default p99) of all messages came back within the delay limit (default 60 ms) AND the lost share is within the allowed loss (default 0.1 %, see the presets) AND nothing else in the rules is violated. The reasons for a FAIL are printed in the banner.")
+    rs.p("Pass rule of a trip test: PASS when the chosen percentile (default p99) of the round-trip times (RTT) of all messages is at or under the pass limit (default 60 ms RTT; a one-way test holds the one-way delay to it instead, a Mirrored Bits Timed test may hold RTT/2) AND the share of messages sent that were lost (no echo within the timeout) is within the allowed loss (default 0.1 %, see the presets) AND nothing else in the rules is violated. The reasons for a FAIL are printed in the banner.")
     rs.kv(K.READING)
     rs.h3("Common failures and what to try")
     rs.kv(K.FAILURES)
@@ -443,10 +446,20 @@ def build_doc(st, app, authed: bool = True) -> Doc:
     return doc
 
 
+def _limit_quantity(p: dict) -> str:
+    """What the pass limit of a trip test is held against (the same rule as limitBasis() in static/custom.js)."""
+    m = p.get("mirrored") or {}
+    if p.get("mode") == "mirrored":
+        return "bit transfer time" if m.get("codec") == "sim" else "RTT" if m.get("limit_basis") == "round_trip" else "one-way delay, estimated (RTT/2)"
+    return "one-way delay" if p.get("direction") in ("forward", "reverse") else "RTT"
+
+
 def _preset_details(p: dict) -> str:
     k = p.get("kind", "trip")
     if k == "trip":
-        return f"message every {p['interval_ms']:g} ms for {p['duration_s']:g} s, delay limit {p['threshold_ms']:g} ms, pass at p{p['rule']['percentile']} with loss <= {p['rule']['max_loss_pct']:g} %" + (f", quiet gaps {p['idle_gaps_s']} s" if p["idle_gaps_s"] else "")
+        pc = p["rule"]["percentile"]
+        return (f"send interval {p['interval_ms']:g} ms for {p['duration_s']:g} s, pass if {'max' if pc == 100 else 'p%g' % pc} {_limit_quantity(p)} <= {p['threshold_ms']:g} ms, loss <= {p['rule']['max_loss_pct']:g} % of messages sent"
+                + (f", quiet periods {p['idle_gaps_s']} s of silence" if p["idle_gaps_s"] else ""))
     if k == "generator" and p["gen"]["testset"]["enabled"]:
         return f"test set, {len(p['gen']['streams'])} application(s): " + ", ".join(x["name"] for x in p["gen"]["streams"]) + f"; each with an example target; length of the together step {p['gen']['duration_s']:g} s"
     if k == "generator":

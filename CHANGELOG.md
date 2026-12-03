@@ -2,6 +2,12 @@
 
 One entry per version, newest first. The About page, "Check online" and the release notes are all built from this file.
 
+## 1.14.3 — 2026-12-03
+- **Every number says what it measures.** Delay tiles, tables, charts, verdicts and the PDF now say round-trip time (RTT) or one-way delay with the direction (From → To), for example "Delay now" is now "RTT, latest". One-way figures say they need synced clocks; RTT/2 figures are labelled as estimates.
+- **Windows and units are named.** Percentiles read RTT p50 / p99 / max with the window (last 2,000 messages live, whole test in results). Loss is a % of messages or packets sent; rates read msg/s, packets/s or Mbit/s, and Mbit/s says which bytes it counts. Offered load and received throughput are kept apart.
+- **Limits say what they apply to** ("limit 60 ms RTT", "one-way, estimated as RTT/2", "≤ 0.1 % of messages sent"). Jitter, availability and outages say which definition they use (trip jitter = mean change in RTT between messages; generator jitter = RFC 3550).
+- **Fixed wrong labels on the way.** The live "Slowest ever" was the slowest of the last 2,000 messages, not since the start, and now says so. Mirrored Bits trip-frame tiles compared a full round trip with a one-way limit; the limit is now shown on the same scale. One-way tests now chart the one-way delay against the one-way limit.
+
 ## 1.14.2 — 2026-12-03
 - **One theme switch.** The extra Light / Dark knob above Last results on Home is gone; use the sun / moon switch at the top of every screen.
 

@@ -395,7 +395,7 @@ class GeneratorRun:
                     self.fail_stop = True                  # two failed steps in a row: higher rates would only burn data
                     break
                 self._set_rates(ph)
-                self.step_now = {"phase": "step", "n": ph["n"], "of": ph["of"], "mbps": ph["asked_mbps"], "text": f"Step {ph['n']} of {ph['of']} · {fmt_mbps(ph['asked_mbps'])} Mb/s"}
+                self.step_now = {"phase": "step", "n": ph["n"], "of": ph["of"], "mbps": ph["asked_mbps"], "text": f"Step {ph['n']} of {ph['of']} · {fmt_mbps(ph['asked_mbps'])} Mbit/s offered"}
             else:
                 self.step_now = {"phase": "flood", "n": 0, "of": len(st["fractions"]), "mbps": None, "text": f"Measuring the top rate ({st['flood_s']:g} s flood)"}
             ph["ran"] = True
@@ -694,7 +694,7 @@ class GeneratorRun:
             size_desc = {"fixed": f"{sz['size']} B", "range": f"{sz['min']}-{sz['max']} B", "imix": "IMIX 64/594/1514 B"}[sz["mode"]]
             warn = []
             if tx_res["target_pps"] and tx_res["achieved_pps"] < 0.93 * tx_res["target_pps"] and not s["packets"]:
-                warn.append(f"{names[r0['_src']]} could only send {tx_res['achieved_pps']:.0f} packets/s of the {tx_res['target_pps']:.0f} requested.")
+                warn.append(f"{names[r0['_src']]} could only send {tx_res['achieved_pps']:.0f} packets/s of the {tx_res['target_pps']:.0f} packets/s offered.")
             if s["type"] != "tcp" and max(P.size_table(sz["mode"], sz.get("size", 64), sz.get("min", 64), sz.get("max", 1518), s.get("seed", 1), s["type"], bool(s.get("vlan")))) > P.STD_MTU_FRAME:
                 warn.append(f"Frames larger than {P.STD_MTU_FRAME} bytes need an MTU above 1500; on a standard link they are fragmented or dropped.")
             if tx_res["err"]:
@@ -818,7 +818,7 @@ class GeneratorRun:
 
 # ---------------------------------------------------------------- throughput in steps: pure helpers (docs/SPEC.md 13.9)
 def stream_mbps(s: dict) -> float:
-    """A stream's configured rate in Mb/s of whole frames (a packets/s rate is converted with the stream's mean frame size)."""
+    """A stream's configured rate in Mbit/s of whole frames (a packets/s rate is converted with the stream's mean frame size)."""
     r = s["rate"]
     if r.get("mbps"):
         return float(r["mbps"])
@@ -849,7 +849,7 @@ def step_row(ph: dict, got: List[dict], rule: dict, delay_valid: bool) -> dict:
     A step is CLEAN when every stream's loss and delay are inside the test's pass limits (a limit left empty is not checked; a delay limit
     can only be checked when the clocks agree)."""
     ml, mlat, key = rule.get("max_loss_pct"), rule.get("max_latency_ms"), delay_key(rule)
-    label = "the slowest packet" if key == "max" else f"{key} delay"
+    label = "slowest packet's one-way delay" if key == "max" else f"{key} one-way delay"
     multi = len(got) > 1
     why: List[str] = []
     for x in got:
@@ -861,7 +861,7 @@ def step_row(ph: dict, got: List[dict], rule: dict, delay_valid: bool) -> dict:
         elif not x["rx_pkts"]:
             why.append(f"{who}nothing arrived")
         elif ml is not None and lp > ml:
-            why.append(f"{who}{lp:.3g} % lost (limit {ml:g} %)")
+            why.append(f"{who}{lp:.3g} % of packets lost (limit {ml:g} %)")
         if mlat is not None and delay_valid and x.get("delay_ms") is not None and x["delay_ms"] > mlat:
             why.append(f"{who}{label} {x['delay_ms']:g} ms (limit {mlat:g} ms)")
     dur = max(1e-3, sum(float(x["dur"] or 0) for x in got) / max(1, len(got)))
@@ -875,7 +875,7 @@ def step_row(ph: dict, got: List[dict], rule: dict, delay_valid: bool) -> dict:
     note = ""
     if limited:
         srcs = sorted({x["src"] for x in got if x.get("src")})
-        note = f"{' and '.join(srcs) or 'The Pi'} could only send {fmt_mbps(sent)} of the {fmt_mbps(asked)} Mb/s asked"
+        note = f"{' and '.join(srcs) or 'The Pi'} could only send {fmt_mbps(sent)} of the {fmt_mbps(asked)} Mbit/s offered"
     return {"n": ph["n"], "of": ph["of"], "share": ph["share"], "asked_mbps": asked, "sent_mbps": sent, "got_mbps": _mbps(sum(x["rx_bytes"] for x in got), dur),
             "tx_pkts": txp, "rx_pkts": rxp, "lost": lost, "loss_pct": round(100.0 * lost / txp, 4) if txp else 0.0,
             "delay_ms": (max(delays) if delays else None) if delay_valid else None, "delay_pct": 100 if key == "max" else int(key[1:]),
@@ -893,9 +893,9 @@ def steps_result(rows: List[dict], top_mbps: Optional[float], auto: bool, flood:
         clean_mbps, clean_step = float(r["clean_mbps"] or 0), r["n"]
     judged = [r for r in rows if r["clean"] is not None]
     if clean_step is not None:
-        headline = f"Clean up to {fmt_mbps(clean_mbps)} Mb/s"
+        headline = f"Clean up to {fmt_mbps(clean_mbps)} Mbit/s offered"
     elif judged:
-        headline = f"No clean rate found: even {fmt_mbps(judged[0]['asked_mbps'])} Mb/s was not clean"
+        headline = f"No clean rate found: even {fmt_mbps(judged[0]['asked_mbps'])} Mbit/s offered was not clean"
     else:
         headline = "No step was finished"
     notes: List[str] = []
@@ -904,7 +904,7 @@ def steps_result(rows: List[dict], top_mbps: Optional[float], auto: bool, flood:
     if fail_stop:
         notes.append(f"Stopped after {st['stop_after_fail']} failed steps in a row; the higher rates were not sent.")
     if rule.get("max_latency_ms") is not None and not delay_valid:
-        notes.append("Delay was not checked (the Pis' clocks are not synced): the steps were judged on loss only.")
+        notes.append("One-way delay was not checked (the Pis' clocks are not synced): the steps were judged on loss only.")
     return {"method": "steps", "auto": auto, "top_mbps": top_mbps, "step_s": st["step_s"], "of": len(st["fractions"]), "flood": flood, "rows": rows,
             "clean_mbps": round(clean_mbps, 3), "clean_step": clean_step, "limit": step_limit(rule), "stopped_after_fails": bool(fail_stop),
             "headline": headline, "notes": notes}
@@ -943,19 +943,19 @@ def steps_verdict(summary: dict, rule: dict) -> dict:
                                            else "No step was finished, so there is no clean rate."]}
     if sp["clean_step"] is None:
         r0 = judged[0]
-        reasons.append(f"No clean rate: the lowest step ({fmt_mbps(r0['asked_mbps'])} Mb/s) already failed - {r0['why']}.")
+        reasons.append(f"No clean rate: the lowest step ({fmt_mbps(r0['asked_mbps'])} Mbit/s offered) already failed - {r0['why']}.")
     need = rule.get("min_clean_mbps")
     if need is not None and sp["clean_step"] is not None and sp["clean_mbps"] < need:
-        reasons.append(f"Clean up to {fmt_mbps(sp['clean_mbps'])} Mb/s - at least {need:g} Mb/s clean is required.")
+        reasons.append(f"Clean up to {fmt_mbps(sp['clean_mbps'])} Mbit/s offered - at least {need:g} Mbit/s clean is required.")
     if rule.get("max_latency_ms") is not None and any(x["lat_ms"] is None for x in summary["streams"]):
         c = summary["clocks"]
         offs = ", ".join(f"{v['name']} {v['offset_ms']}" for v in (c.get("nodes") or {}).values())
-        reasons.append(f"Delay could not be checked because the Pis' clocks are not synced within {c.get('limit_ms', 0):g} ms{(' (' + offs + ')') if offs else ''}: the steps were judged on loss only.")
+        reasons.append(f"One-way delay could not be checked because the Pis' clocks are not synced within {c.get('limit_ms', 0):g} ms{(' (' + offs + ')') if offs else ''}: the steps were judged on loss only.")
     return {"pass": not reasons, "reasons": reasons}
 
 
 def half_rtt(x: dict, key: str) -> Optional[float]:
-    """One-way ESTIMATE of a stream: half the round trip of its echo probes."""
+    """One-way ESTIMATE of a stream: half the round-trip time (RTT) of its echo probes."""
     v = (x.get("rtt_ms") or {}).get(key)
     return None if v is None else round(v / 2.0, 3)
 
@@ -984,32 +984,32 @@ def verdict(summary: dict, rule: dict) -> dict:
     if ml is not None:
         for x in streams:
             if x["loss_pct"] > ml:
-                reasons.append(f"{x['name']}: {x['loss_pct']:g} % of packets were lost - the limit is {ml:g} %.")
+                reasons.append(f"{x['name']}: packet loss ratio {x['loss_pct']:g} % (packets lost / packets sent) - the limit is {ml:g} %.")
     mj = rule.get("max_jitter_ms")
     if mj is not None:
         for x in streams:
             if x["jitter_ms"] is not None and x["jitter_ms"] > mj:
-                reasons.append(f"{x['name']}: jitter was {x['jitter_ms']:g} ms - the limit is {mj:g} ms.")
+                reasons.append(f"{x['name']}: jitter (RFC 3550) was {x['jitter_ms']:g} ms - the limit is {mj:g} ms.")
     mlat = rule.get("max_latency_ms")
     if mlat is not None:
         key = "max" if rule.get("latency_percentile") == 100 else f"p{rule.get('latency_percentile', 99)}"
-        label = "the slowest packet" if key == "max" else f"{key[1:]} % of packets"
+        label = "max (slowest packet)" if key == "max" else key
         half = rule.get("latency_basis") == "half_rtt"
         for x in streams:
             if half:
                 v = half_rtt(x, key)
                 if v is None:
-                    reasons.append(f"{x['name']}: the one-way estimate could not be checked because no round-trip probe came back (it needs UDP, IP or L2 with probes).")
+                    reasons.append(f"{x['name']}: the one-way delay estimate (RTT/2) could not be checked because no round-trip probe came back (it needs UDP, IP or L2 with probes).")
                 elif v > mlat:
-                    reasons.append(f"{x['name']}: one-way estimate (round trip / 2), {label}: {v:g} ms - the limit is {mlat:g} ms.")
+                    reasons.append(f"{x['name']}: one-way delay, estimated as RTT/2, {label} was {v:g} ms - the limit is {mlat:g} ms.")
             elif x["lat_ms"] is None:
                 c = summary["clocks"]
                 nn = c.get("nodes") or {}
                 offs = ", ".join(f"{v['name']} {v['offset_ms']}" for v in nn.values()) or f"this Pi {c.get('a_offset_ms')}, other Pi {c.get('b_offset_ms')}"
                 note = (c.get("notes") or {}).get(next(iter(c.get("notes") or {}), ""), "")
-                reasons.append(f"{x['name']}: delay could not be checked because the two Pis' clocks are not synced within {c['limit_ms']:g} ms ({offs}).{(' Also: ' + note) if note else ''}")
+                reasons.append(f"{x['name']}: one-way delay could not be checked because the two Pis' clocks are not synced within {c['limit_ms']:g} ms ({offs}).{(' Also: ' + note) if note else ''}")
             elif x["lat_ms"][key] is not None and x["lat_ms"][key] > mlat:
-                reasons.append(f"{x['name']}: {label} arrived within {x['lat_ms'][key]:g} ms - the limit is {mlat:g} ms.")
+                reasons.append(f"{x['name']}: one-way delay {label} was {x['lat_ms'][key]:g} ms - the limit is {mlat:g} ms.")
     ma, mo = rule.get("min_availability_pct"), rule.get("max_outage_ms")
     for x in streams:
         if ma is not None:
@@ -1017,16 +1017,16 @@ def verdict(summary: dict, rule: dict) -> dict:
             if v is None:
                 reasons.append(f"{x['name']}: availability could not be checked (a Pi runs an older version, or nothing was sent).")
             elif v < ma:
-                reasons.append(f"{x['name']}: availability was {v:g} % - at least {ma:g} % is required.")
+                reasons.append(f"{x['name']}: availability was {v:g} % of the test time - at least {ma:g} % is required.")
         if mo is not None:
             o = x.get("outages")
             if o is None:
                 reasons.append(f"{x['name']}: outages could not be checked (a Pi runs an older version).")
             elif o["max_ms"] > mo:
-                reasons.append(f"{x['name']}: the longest outage was {o['max_ms']:g} ms - the limit (maximum recovery time) is {mo:g} ms.")
+                reasons.append(f"{x['name']}: the longest outage (no packet arrived) was {o['max_ms']:g} ms - the limit (maximum recovery time) is {mo:g} ms.")
     mt = rule.get("min_throughput_mbps")
     if mt is not None and tot["rx_mbps"] < mt:
-        reasons.append(f"Throughput was {tot['rx_mbps']:g} Mb/s - at least {mt:g} Mb/s is required.")
+        reasons.append(f"Throughput (received) was {tot['rx_mbps']:g} Mbit/s - at least {mt:g} Mbit/s is required.")
     for x in streams:
         for w in x["warnings"]:
             if "could only send" in w:

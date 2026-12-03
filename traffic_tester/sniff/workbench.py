@@ -269,7 +269,7 @@ def packet_detail(row: dict, data: bytes) -> dict:
         out["layers"].insert(0, {"name": "Serial frame", "fields": {"Channel": row["channel_name"], "CRC": "FAILED" if row.get("crc_bad") else "ok",
                                                                     "Note": "The saved file wraps each serial frame as Ethernet / IP / TCP so Wireshark can open it. The bytes below are that wrapper."}})
     if row.get("resp_ms") is not None:
-        out["layers"].insert(0, {"name": "Frame", "fields": {"Number": row["n"], "Length": f"{row['len']} bytes", "Response time": f"{row['resp_ms']} ms after the request"}, "range": [0, len(data)]})
+        out["layers"].insert(0, {"name": "Frame", "fields": {"Number": row["n"], "Length": f"{row['len']} bytes", "Response time": f"{row['resp_ms']} ms after the request (at the tap)"}, "range": [0, len(data)]})
     else:
         out["layers"].insert(0, {"name": "Frame", "fields": {"Number": row["n"], "Length": f"{row['len']} bytes", "Since previous in conversation": f"{row.get('delta_ms') or 0} ms"}, "range": [0, len(data)]})
     return out

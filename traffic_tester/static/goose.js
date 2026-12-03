@@ -1,7 +1,7 @@
 // GOOSE-style layer: same API, same flows. Header pills, test categories, Home test library,
 // run-screen path strip / KPI tiles / network-event chips, sniffer field guide. Only numbers the app already measures are shown.
 import { $, $$, esc, api, toast, sheetBox, ms, num } from './ui.js';
-import { S, isTestset } from './state.js';
+import { S, isTestset, legBasis, legPath } from './state.js';
 import { lampList } from './lamps.js';
 import { loadedProfile, isRunning, runKind } from './transport.js';
 
@@ -26,8 +26,8 @@ export function applyChip(root, k) {
 }
 
 // ---------------------------------------------------------------- Home: test library
-const LIB = [[/^Utility DTT/i, '60 ms one-way, loss, availability'], [/TT4/, '20 ms transfer time'], [/^GOOSE trip test - L2/i, 'Layer 2 round trip'],
-  [/^DER trip test$/i, 'serial trip message'], [/^Recloser/i, 'DNP3 poll, unsolicited'], [/^Failover/i, 'pull a link mid-run'], [/24 h/, 'unavailable seconds'], [/^Quick link check/i, 'run this first']];
+const LIB = [[/^Utility DTT/i, '60 ms one-way est. (RTT/2), loss, availability'], [/TT4/, '20 ms transfer time (RTT/2 est.)'], [/^GOOSE trip test - L2/i, 'Layer 2, RTT'],
+  [/^DER trip test$/i, 'serial trip message'], [/^Recloser/i, 'DNP3 poll, unsolicited'], [/^Failover/i, 'pull a link mid-run'], [/24 h/, 'availability, unavailable time'], [/^Quick link check/i, 'run this first']];
 export function libraryHtml(profiles) {
   const cards = LIB.map(([re, sub]) => { const p = (profiles || []).find(x => !x.hidden && re.test(x.default_name || x.name)); return p ? `<button type="button" data-glib="${p.id}" data-gcat="${category(p)}" data-testid="home-lib-${p.id}" title="${esc(p.name)}"><b>${esc(/24 h/.test(p.name) ? 'Soak 24 h' : p.name.split(' · ')[0])}</b><small>${esc(sub)}</small></button>` : ''; }).join('');
   return cards ? `<section class="panel glib" data-testid="home-library"><header><span>Test library</span><a href="#tests">All ›</a></header><div class="pbody">${cards}</div></section>` : '';
@@ -81,8 +81,9 @@ export function pathInfo() {
   if (l && l.serial && l.serial.far_port) bits.push(`<span>${esc(l.reflector || 'far end')} port <b>${esc(l.serial.far_port)}</b></span>`);
   if (p && p.transport === 'serial') bits.push(`<span><b>${p.serial.baud}</b> baud</span>`);
   if (p && (p.transport === 'udp' || p.transport === 'tcp')) bits.push(`<span><b>${p.transport.toUpperCase()} ${p.net.port}</b></span>`);
-  bits.push(st && st.now_ms != null ? `<span>end to end round trip <b>${ms(st.now_ms)}</b> measured</span>` : '<span>end to end: waiting</span>');
-  if (st && st.sent) bits.push(`<span>lost <b>${num(st.lost)}</b> of ${num(st.sent)}</span>`);
+  const up = legBasis(0) === 'up', path = legPath(0);
+  bits.push(st && st.now_ms != null ? (up ? `<span>end to end one-way delay${path ? ' ' + esc(path) : ''} <b>${ms(st.now_ms)}</b> latest</span>` : `<span>end to end RTT <b>${ms(st.now_ms)}</b> latest</span>`) : '<span>end to end: waiting</span>');
+  if (st && st.sent) bits.push(`<span>lost messages <b>${num(st.lost)}</b> of ${num(st.sent)} sent</span>`);
   bits.push('<span><em>radios and single hops: not measured</em></span>');
   const html = bits.join(''); if (box.innerHTML !== html) box.innerHTML = html;
 }
@@ -98,13 +99,13 @@ export function mountEvents(host, mode) {
   const p = S.live.profile, ts = mode === 'testset' && p && p.gen.testset;
   const draw = () => {
     host.innerHTML = ts
-      ? chip('congestion', ts.fill ? `fill step: ${ts.fill_mbps} Mb/s` : 'set Plus fill before start', { off: true }) + chip('failover', 'pull a link: outage is timed', { off: true }) + chip('delay', 'trip tests only, before start', { off: true }) + chip('burst', 'trip tests only, before start', { off: true })
+      ? chip('congestion', ts.fill ? `fill step: ${ts.fill_mbps} Mbit/s` : 'set Plus fill before start', { off: true }) + chip('failover', 'pull a link: outage is timed', { off: true }) + chip('delay', 'trip tests only, before start', { off: true }) + chip('burst', 'trip tests only, before start', { off: true })
       : chip('congestion', 'needs a test set with fill', { off: true }) + chip('failover', S.live.running ? 'flag the moment you pull the link' : 'open the Failover test', {}) + chip('delay', 'set before start', { off: true }) + chip('burst', 'set before start', { off: true });
   };
   draw();
   host.onclick = async ev => {
     const b = ev.target.closest('[data-ev]'); if (!b) return; const k = b.dataset.ev;
-    if (k === 'congestion') explain(EV[k], ts ? (ts.fill ? `This test set adds ${ts.fill_mbps} Mb/s of fill traffic in its last step.` : 'Fill traffic cannot be added to a running test set. Switch on "3 · Plus fill" before you start.') : 'A trip test cannot add load while it runs. Use a test set (for example Utility DTT ask) with "Plus fill" switched on.');
+    if (k === 'congestion') explain(EV[k], ts ? (ts.fill ? `This test set adds ${ts.fill_mbps} Mbit/s of fill traffic in its last step.` : 'Fill traffic cannot be added to a running test set. Switch on "3 · Plus fill" before you start.') : 'A trip test cannot add load while it runs. Use a test set (for example Utility DTT ask) with "Plus fill" switched on.');
     else if (k === 'failover') {
       if (ts) explain(EV[k], 'Pull or block the link now. The outage is timed automatically and shown as Longest outage.');
       else if (S.live.running) { const m = await import('./run.js'); m.dropMark(); }
@@ -118,7 +119,7 @@ function mirroredEvents(host) {
   const draw = () => {
     const down = DEF.failover[2](imp);
     const html = chip('congestion', 'not on a Mirrored Bits run', { off: true }) + chip('failover', down ? `link broken ${evBroke ? Math.round((Date.now() - evBroke) / 1000) + ' s' : ''}: tap to restore` : 'break the link, then restore', { on: down })
-      + chip('delay', DEF.delay[2](imp) ? 'on: tap to remove' : 'live, both ends', { on: DEF.delay[2](imp) }) + chip('burst', DEF.burst[2](imp) ? 'on: tap to remove' : '100 ms every 5 s (about 2 %)', { on: DEF.burst[2](imp) });
+      + chip('delay', DEF.delay[2](imp) ? 'on: tap to remove' : 'live, each direction', { on: DEF.delay[2](imp) }) + chip('burst', DEF.burst[2](imp) ? 'on: tap to remove' : '100 ms every 5 s (about 2 % of the time)', { on: DEF.burst[2](imp) });
     if (host.innerHTML !== html) host.innerHTML = html;
   };
   const poll = async () => { if (!host.isConnected) return clearInterval(evTimer); try { const d = await api('/mb/live'); imp = (d.local && d.local.impair) || {}; draw(); } catch { } };
@@ -138,17 +139,26 @@ let hist = { run: null, at: null, v: [] };
 export function testsetDash(root, p, cur, ends) {
   const box = $('#gdash', root); if (!box) return;
   if (!box.firstChild) box.innerHTML = `<div class="card gpath" data-testid="g-path"><div class="link"><div class="node"><b>${esc(ends[0])}</b><small>sends</small></div><div class="wire"><span class="lane"><i></i></span><span class="lane rev"><i class="rev"></i></span></div><div class="node"><b>Network</b><small>under test</small></div><div class="wire"><span class="lane"><i></i></span><span class="lane rev"><i class="rev"></i></span></div><div class="node"><b>${esc(ends[1])}</b><small>answers</small></div></div><div class="ghops"><span><em>single hops are not measured: all numbers are end to end</em></span></div></div>
-    <div class="gk" data-testid="g-kpis"></div><div class="card gtrend"><h2>Latency, worst application</h2><div data-gtrend></div></div>`;
-  const rows = Object.entries(cur).map(([i, n]) => ({ n, t: p.gen.streams[i].target || p.gen.rule || {} })).filter(x => x.n.has && x.n.on !== false);
+    <div class="gk" data-testid="g-kpis"></div><div class="card gtrend"><h2 data-gtitle>One-way delay, worst application</h2><div data-gtrend></div></div>`;
+  const rows = Object.entries(cur).map(([i, n]) => ({ i, n, t: p.gen.streams[i].target || p.gen.rule || {} })).filter(x => x.n.has && x.n.on !== false);
   const half = rows.some(x => x.t.latency_basis === 'half_rtt');
   const lat = worst(rows, x => x.n.lat), loss = worst(rows, x => x.n.loss), jit = worst(rows, x => x.n.jit), out = worst(rows, x => x.n.maxOut);
   const av = rows.reduce((m, x) => x.n.av == null ? m : m == null ? x.n.av : Math.min(m, x.n.av), null);
   const limits = rows.map(x => x.t.max_latency_ms).filter(v => v != null), lim = limits.length ? Math.min(...limits) : null;
   const over = rows.some(x => x.t.max_latency_ms != null && x.n.lat > x.t.max_latency_ms), lossBad = rows.some(x => x.t.max_loss_pct != null && x.n.loss > x.t.max_loss_pct);
-  const tile = (k, v, sub, cls = '') => `<div><small>${k}</small><b class="${cls}">${v}</b><span>${sub}</span></div>`;
-  const kh = tile(half ? 'One-way est. now' : 'Latency now', lat == null ? '–' : `${lat.toFixed(1)}`, half ? 'ms · round trip / 2' : 'ms · worst application', lat == null ? '' : over ? 'bad' : 'ok')
-    + tile('Jitter', jit == null ? '–' : jit.toFixed(1), 'ms · worst') + tile('Loss', loss == null ? '–' : loss.toFixed(2), '% · worst', loss == null ? '' : lossBad ? 'bad' : 'ok')
-    + tile('Availability', av == null ? '–' : av.toFixed(1), av == null ? '% · after a step ends' : '% · last finished step') + tile('Longest outage', out == null ? '–' : (out / 1000).toFixed(out ? 1 : 0), 's');
+  const tile = (k, v, sub, cls = '', t = '') => `<div${t ? ` title="${esc(t)}"` : ''}><small>${k}</small><b class="${cls}">${v}</b><span>${sub}</span></div>`;
+  // what the first tile is: the one-way delay of the newest second (needs synced clocks), or half the echo-probe round trip when the application's limit is an RTT/2 estimate
+  const allHalf = rows.length > 0 && rows.every(x => x.t.latency_basis === 'half_rtt'), mixed = half && !allHalf;
+  const sts = rows.map(x => p.gen.streams[x.i]).filter(Boolean), same = sts.length > 0 && sts.every(x => x.src === sts[0].src && x.dst === sts[0].dst), path = same ? `${ends[0]} → ${ends[1]}` : '';
+  const latName = mixed ? 'One-way / est. delay, latest' : half ? 'One-way est. (RTT/2), latest' : 'One-way delay, latest';
+  const latSub = mixed ? 'ms · worst app; some apps are RTT/2' : half ? 'ms · RTT/2, worst app, 1 s mean' : `ms · ${path ? path + ' · ' : ''}worst app, 1 s mean`;
+  const latTip = half ? 'One-way delay, estimated: half of the echo-probe round-trip time (RTT/2) of the newest second, for the application with the highest value. Assumes the same delay each way; no clock sync needed.'
+    : 'One-way delay from the sending Pi to the receiving Pi: mean of the newest second, for the application with the highest value. Needs both clocks synced (NTP, PTP or GPS); shows a dash when they are not.';
+  const kh = tile(latName, lat == null ? '–' : `${lat.toFixed(1)}`, latSub, lat == null ? '' : over ? 'bad' : 'ok', latTip)
+    + tile('Jitter (RFC 3550)', jit == null ? '–' : jit.toFixed(1), 'ms · worst app', '', 'RFC 3550 interarrival jitter of the one-way transit time (smoothed), newest second, for the application with the highest value. Needs no clock sync.')
+    + tile('Packet loss ratio', loss == null ? '–' : loss.toFixed(2), '% of packets sent · worst app', loss == null ? '' : lossBad ? 'bad' : 'ok', 'Packets sent but not received, as a share of the packets sent in the current step (or since Clear), for the application with the highest value.')
+    + tile('Availability', av == null ? '–' : av.toFixed(1), av == null ? '% of step time up · after a step ends' : '% of step time up · last finished step', '', 'Share of the step time the path was available. Unavailable time starts at the first of 10 consecutive severely errored seconds (default: 30 % or more of the packets of a second lost) and ends at the first of 10 consecutive seconds that are not (ITU-T G.826 idea, applied to packets). Lowest value of the applications.')
+    + tile('Longest outage', out == null ? '–' : (out / 1000).toFixed(out ? 1 : 0), 's · longest gap with no packets', '', 'Longest stretch in which no packet of an application arrived (an outage is a silence longer than 3 send intervals, never under 20 ms by default).');
   const k = $('.gk', box); if (k.innerHTML !== kh) k.innerHTML = kh;
   // history of exactly the number in the first tile, so the limit line means the same thing
   if (hist.run !== S.live.runId) hist = { run: S.live.runId, at: null, v: [] };
@@ -158,8 +168,9 @@ export function testsetDash(root, p, cur, ends) {
   const top = Math.max(...merged.filter(v => v != null), lim ? lim * 1.2 : 0, 0.1) * 1.1;
   const pts = merged.map((v, i) => v == null ? null : `${(i / (n - 1) * 1000).toFixed(1)},${(140 - v / top * 130).toFixed(1)}`).filter(Boolean).join(' ');
   const ly = lim != null ? 140 - lim / top * 130 : null;
-  const svg = `<svg viewBox="0 0 1000 145" preserveAspectRatio="none" role="img" aria-label="Latency over the last samples">${ly != null ? `<line x1="0" x2="1000" y1="${ly}" y2="${ly}" stroke="var(--fail)" stroke-dasharray="8 6" vector-effect="non-scaling-stroke"/>` : ''}<polyline points="${pts}" fill="none" stroke="var(--accent)" stroke-width="2" vector-effect="non-scaling-stroke"/></svg><small>${pts ? `scale 0 – ${top.toFixed(top < 10 ? 1 : 0)} ms · ${half ? 'one-way estimate (RTT/2)' : 'measured latency'}${ly != null ? ` · dashed = tightest limit ${lim} ms` : ''}` : 'waiting for samples (one-way delay needs synced clocks)'}</small>`;
+  const svg = `<svg viewBox="0 0 1000 145" preserveAspectRatio="none" role="img" aria-label="${half ? 'One-way estimate (RTT/2)' : 'One-way delay'} over the last samples">${ly != null ? `<line x1="0" x2="1000" y1="${ly}" y2="${ly}" stroke="var(--fail)" stroke-dasharray="8 6" vector-effect="non-scaling-stroke"/>` : ''}<polyline points="${pts}" fill="none" stroke="var(--accent)" stroke-width="2" vector-effect="non-scaling-stroke"/></svg><small>${pts ? `scale 0 – ${top.toFixed(top < 10 ? 1 : 0)} ms · ${half ? 'one-way estimate (RTT/2)' : 'one-way delay, 1 s mean'}${ly != null ? ` · dashed = tightest delay limit ${lim} ms` : ''}` : 'waiting for samples (one-way delay needs synced clocks)'}</small>`;
   const t = $('[data-gtrend]', box); if (t.innerHTML !== svg) t.innerHTML = svg;
+  const gt = $('[data-gtitle]', box); if (gt) gt.textContent = (mixed ? 'One-way / est. delay' : half ? 'One-way estimate (RTT/2)' : 'One-way delay') + ', worst application';
 }
 
 // ---------------------------------------------------------------- sniffer field guide

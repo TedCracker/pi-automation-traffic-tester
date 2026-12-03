@@ -68,8 +68,8 @@ export async function renderCompare(root, ids, { onBack } = {}) {
     <p class="cmp-say" data-testid="compare-sentence">${esc(c.sentence)}</p>
     <div class="card cmp-tbl"><div class="scroll"><table data-testid="compare-table" class="${two ? 'two' : 'many'}"><thead>${head}</thead><tbody>${body}${verdictRow}</tbody></table></div>
       ${two ? '' : '<p class="muted cmp-note">The small figure under B, C and D is the change against A.</p>'}</div>
-    ${ch ? `<div class="card"><h2>${esc(ch.type === 'hist' ? ch.title : 'Received per second')}</h2><div id="cmpChart" class="chart" data-testid="compare-chart"></div>
-      ${ch.type === 'lines' ? '<h2 style="margin-top:14px">Delay per second</h2><div id="cmpChart2" class="chart" data-testid="compare-chart-delay"></div>' : ''}
+    ${ch ? `<div class="card"><h2>${esc(ch.type === 'hist' ? ch.title : 'Received throughput per second (Mbit/s)')}</h2><div id="cmpChart" class="chart" data-testid="compare-chart"></div>
+      ${ch.type === 'lines' ? '<h2 style="margin-top:14px">One-way delay per second (mean of the second)</h2><div id="cmpChart2" class="chart" data-testid="compare-chart-delay"></div>' : ''}
       <p class="muted cmp-note">${esc(ch.note)}</p></div>` : '<div class="card"><p class="muted">These results have no stored messages to draw.</p></div>'}
     <div class="card cmp-setup" data-testid="compare-setup"><b>Setup differences</b><p>${esc(c.setup_line)}</p></div>
     <div class="card cmp-acts"><div class="tools">
@@ -105,17 +105,17 @@ function draw(ch, L, col) {
       c.save(); c.strokeStyle = fail; c.lineWidth = 2 * devicePixelRatio; c.setLineDash([8 * devicePixelRatio, 6 * devicePixelRatio]);
       c.beginPath(); c.moveTo(x, u.bbox.top); c.lineTo(x, u.bbox.top + u.bbox.height); c.stroke();
       c.setLineDash([]); c.fillStyle = fail; c.font = `${11 * devicePixelRatio}px system-ui, sans-serif`; c.textAlign = 'right';
-      c.fillText(`limit ${limit} ms`, x - 6 * devicePixelRatio, u.bbox.top + 12 * devicePixelRatio); c.restore();
+      c.fillText(`limit ${limit} ms${ch.limit_label ? ' ' + ch.limit_label : ''}`, x - 6 * devicePixelRatio, u.bbox.top + 12 * devicePixelRatio); c.restore();
     };
-    mk($('#cmpChart'), 'delay, ms', '% of messages', ch.series.map((s, i) => line(`${s.letter} (${s.n.toLocaleString()} messages)`, i)), [ch.edges, ...ch.series.map(s => s.cum)],
+    mk($('#cmpChart'), ch.xlabel || 'delay, ms', '% of replies at or below', ch.series.map((s, i) => line(`${s.letter} (${s.n.toLocaleString()} replies)`, i)), [ch.edges, ...ch.series.map(s => s.cum)],
       { yrange: () => [0, 100], hooks: { draw: [mark] } });
     return;
   }
   // generator runs: every test starts at 0 s; one chart per measure (never two scales on one chart)
   const ts = [...new Set(ch.series.flatMap(s => s.t))].sort((a, b) => a - b);
   const col2 = k => ch.series.map(s => { const m = new Map(s.t.map((t, i) => [t, s[k][i]])); return ts.map(t => m.has(t) ? m.get(t) : null); });
-  mk($('#cmpChart'), 'seconds', 'Mb/s', ch.series.map((s, i) => line(`${s.letter} received`, i)), [ts, ...col2('rx_mbps')]);
+  mk($('#cmpChart'), 'Time since start (s)', 'Mbit/s', ch.series.map((s, i) => line(`${s.letter} received`, i)), [ts, ...col2('rx_mbps')]);
   const el2 = $('#cmpChart2');
-  if (ch.series.some(s => s.lat_ms.some(v => v != null))) mk(el2, 'seconds', 'ms', ch.series.map((s, i) => line(`${s.letter} delay`, i)), [ts, ...col2('lat_ms')]);
+  if (ch.series.some(s => s.lat_ms.some(v => v != null))) mk(el2, 'Time since start (s)', 'One-way delay (ms)', ch.series.map((s, i) => line(`${s.letter} one-way delay`, i)), [ts, ...col2('lat_ms')]);
   else if (el2) el2.innerHTML = '<p class="muted">One-way delay needs synced clocks; none of these runs had it.</p>';
 }

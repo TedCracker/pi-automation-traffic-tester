@@ -332,7 +332,7 @@ def test_csv_json_pdf_and_compare_carry_the_radio_facts():
     assert js["summary"]["radio"]["text"].startswith("Radio serial packetization") and js["profile"]["radio"]["serial_mode"] == "udp" and js["summary"]["mirrored"]["hourly"]["hours"]
     text = pdf_text(build_report(st, [a, b], "t"))
     assert "Radio, time of day and data use" in text and "character timeout 1 ms" in text and "radio packetization not recorded" in text
-    assert "bundling messages" in text and "Delay by hour of day" in text and "Busy hours covered" in text and "over the air" in text.lower()
+    assert "bundling messages" in text and "by hour of day" in text and "Busy hours covered" in text and "over the air" in text.lower()
     c = compare(st, [a, b])
     diff = {d["label"]: d["values"] for d in c["setup_diff"]}
     assert "Radio packetization" in diff and "not recorded" in diff["Radio packetization"][1] and "character timeout" in diff["Radio packetization"][0]
@@ -347,7 +347,7 @@ def test_report_with_combined_summary_page():
     ids = [_radio_run(st, {"char_timeout_ms": 1}), _radio_run(st, {"char_timeout_ms": 1}, p99=70.0)]
     comb = RPT.combine({"id": "ab", "name": "Orbit week", "text": "every 6 h for 7 days", "missed": 2, "status": "waiting"}, [st.get_run(i) for i in ids])
     text = pdf_text(build_report(st, ids, "t", repeat=comb))
-    assert "Scheduled repeats: Orbit week" in text and "Worst p99.9" in text and "worst value of any single run" in text
+    assert "Scheduled repeats: Orbit week" in text and "Worst RTT" in text and "worst value of any single run" in text
 
 
 def test_api_usage_and_repeats(tmp_path):

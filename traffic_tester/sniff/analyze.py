@@ -51,12 +51,12 @@ def decode_ethernet(d: bytes) -> dict:
             hl = (doff >> 4) * 4
             payload = p[hl:]
             r.update(proto="TCP", src=f"{src}:{sp}", dst=f"{dst}:{dp}", sport=sp, dport=dp, l4="tcp", tcp={"seq": seq, "ack": ack, "flags": fl, "plen": len(payload)},
-                     info=f"{sp} → {dp} [{_tcp_flags(fl)}] seq {seq} len {len(payload)}")
+                     info=f"{sp} → {dp} [{_tcp_flags(fl)}] seq {seq} payload {len(payload)} B")
             r["rng"]["TCP"] = [pay0, min(pay0 + hl, len(d))]
             _app(r, payload, sp, dp, True, pay0 + hl)
         elif proto == 17 and len(p) >= 8:
             sp, dp, ln = struct.unpack(">HHH", p[:6])
-            r.update(proto="UDP", src=f"{src}:{sp}", dst=f"{dst}:{dp}", sport=sp, dport=dp, l4="udp", info=f"{sp} → {dp} len {len(p) - 8}")
+            r.update(proto="UDP", src=f"{src}:{sp}", dst=f"{dst}:{dp}", sport=sp, dport=dp, l4="udp", info=f"{sp} → {dp} payload {len(p) - 8} B")
             r["rng"]["UDP"] = [pay0, min(pay0 + 8, len(d))]
             _app(r, p[8:], sp, dp, False, pay0 + 8)
         elif proto == 1:

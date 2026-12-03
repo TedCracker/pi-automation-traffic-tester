@@ -275,7 +275,7 @@ try:
         check("PDF report names the Pis that sent and answered (no A/B)", pdf[:5] == b"%PDF-" and b"Sent by" in txt and b"alpha" in txt and b"bravo" in txt and b"answered by" in txt and not re.search(rb"Pi [AB]\b", txt),
               f"pdf {len(pdf)} bytes; Sent by={b'Sent by' in txt} alpha={b'alpha' in txt} bravo={b'bravo' in txt}")
         # --- one way, each way (clocks are assumed synced on one host: TT_ASSUME_SYNCED=1)
-        for dname, d_, src_name in (("One way: from → to", "forward", "alpha"), ("One way: to → from", "reverse", "bravo")):
+        for dname, d_, src_name in (("One-way delay: from → to", "forward", "alpha"), ("One-way delay: to → from", "reverse", "bravo")):
             r = run(PA, prof(transport="udp", frame="extended", net={"port": 18614}, dest={"pi": eb["id"]}, direction=d_, duration_s=5, interval_ms=20))
             s = r["summary"]; ep = s.get("endpoints") or {}
             check(f"{dname} (clocks assumed synced): judged on the one-way delay, sender is {src_name}", r["verdict"] == "PASS" and s.get("basis") == "up" and s.get("one_way") and s["up_ms"]["p50"] is not None and ep.get("source") == src_name and ep.get("kind") == "one_way",

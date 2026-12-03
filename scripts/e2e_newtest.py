@@ -83,7 +83,7 @@ def run_size(pw, label, w, h):
     pg.check("[data-testid=nt-far-pi2]"); traffic(pg, 5, base + 1)
     ready(pg)
     sent = pg.inner_text("[data-testid=nt-sentence]") if pg.locator("[data-testid=nt-sentence]").count() else pg.inner_text("[data-testid=nt-hint]")
-    check(f"{label}: sentence says pi1 sends to pi2, round trip", "pi1 sends to pi2" in sent and "round trip" in sent, sent)
+    check(f"{label}: sentence says pi1 sends to pi2, round trip", "pi1 sends to pi2" in sent and "judged on the RTT" in sent, sent)
     body = pg.inner_text("[data-testid=nt-page]")
     check(f"{label}: no 'two Pis' wording", "two Pis" not in body and "2 Pis" not in body)
     shot("new-1to1")
@@ -101,7 +101,7 @@ def run_size(pw, label, w, h):
 
     # -- 1 -> 1 one way
     open_new(pg); pg.check("[data-testid=nt-far-pi2]"); pg.click("[data-testid=nt-dir-one_way]"); traffic(pg, 4, base + 2); ready(pg)
-    check(f"{label}: one way sentence", "one way" in pg.inner_text("[data-testid=nt-sentence]"))
+    check(f"{label}: one way sentence", "judged on the one-way delay" in pg.inner_text("[data-testid=nt-sentence]"))
     pg.click("[data-testid=tb-start]"); pg.wait_for_selector("#runBanner"); wait_done(PORTS["pi1"]); pg.wait_for_timeout(1500)
     ban = pg.inner_text("#runBanner")
     check(f"{label}: 1->1 one way PASS", "PASS" in ban, ban)

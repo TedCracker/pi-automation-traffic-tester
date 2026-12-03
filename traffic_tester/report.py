@@ -25,6 +25,7 @@ H2 = ParagraphStyle("h2", parent=SS["Heading2"], textColor=colors.HexColor("#162
 H3 = ParagraphStyle("h3", parent=SS["Heading3"], textColor=GREY, fontSize=10, spaceBefore=6, spaceAfter=2)
 BODY = ParagraphStyle("body", parent=SS["BodyText"], fontSize=9, leading=12)
 SMALL = ParagraphStyle("small", parent=BODY, fontSize=8, textColor=GREY)
+SMALL_INK = ParagraphStyle("small_ink", parent=BODY, fontSize=8, leading=10)
 
 
 def _ms(v, d=2):
@@ -84,7 +85,17 @@ def _reasons(summary) -> List:
     return [Paragraph("- " + r, BODY) for r in v.get("reasons", [])]
 
 
-KIND_WORDS = {"round_trip": "round trip (the far end reflects each message back)", "one_way": "one way (timed by the receiving Pi's clock)"}
+KIND_WORDS = {"round_trip": "round-trip time (RTT): the far end echoes each message back", "one_way": "one-way delay (timed by the receiving Pi's clock; needs synced clocks)"}
+
+
+def _qty(s: dict) -> str:
+    """What the headline delay figures (summary rtt_ms) are: the round-trip time, or for the Real Mirrored Bits load format the bit transfer time."""
+    mb = (s or {}).get("mirrored") or {}
+    return "Bit transfer" if mb.get("emulator") and not mb.get("frame_mode") else "RTT"
+
+
+def _pct_name(pct) -> str:
+    return "max" if pct in (100, "max") else f"p{pct:g}"
 
 
 def _route(r) -> str:
@@ -122,7 +133,7 @@ def _leg_lines(r) -> List:
         out.append(Paragraph("<b>Serial ports used</b> " + " &nbsp; - &nbsp; ".join(words), BODY))
     if r.get("group_id"):
         out.append(Paragraph(f"One of the directions of a test run in both directions at once (group {r['group_id']}). The pass/fail is judged on "
-                             + ("the delay from the sender to the answering Pi." if basis == "up" else "the round trip."), SMALL))
+                             + (f"the one-way delay {_x(str(a))} \u2192 {_x(str(b))} (needs synced clocks)." if basis == "up" else "the round-trip time (RTT)."), SMALL))
     return out
 
 
@@ -131,25 +142,26 @@ def _mb_latency(mb: dict, t: dict, r: dict) -> List:
     if not mb.get("frame_mode"):
         return [_tbl([["Bit transfer time", "p50", "p95", "p99", "max", "Limit", "Basis"],
                       ["", _ms(t.get("p50")), _ms(t.get("p95")), _ms(t.get("p99")), _ms(t.get("max")), _ms(t.get("threshold_ms")),
-                       "one way, clocks synced" if t.get("basis") == "one_way" else "half the echo round trip"]])]
+                       "one-way, synced clocks" if t.get("basis") == "one_way" else "estimated, about RTT/2 (echo bit)"]])]
     f = mb.get("frames") or {}
     lim = mb.get("limit_rtt_ms") or t.get("threshold_ms")
     half = mb.get("limit_basis") == "one_way_est"
     h = lambda v: _ms(None if v is None else v / 2.0)
-    rows = [_tbl([["Round trip of every frame", "min", "p50", "p95", "p99", "p99.9", "max", "jitter", "Limit"],
-                  [f"{r.get('n')} measured", _ms(r.get("min")), _ms(r.get("p50")), _ms(r.get("p95")), _ms(r.get("p99")), _ms(r.get("p999")), _ms(r.get("max")), _ms(r.get("jitter_ms")),
+    rows = [_tbl([["Round-trip time (RTT), every frame", "min", "p50", "p95", "p99", "p99.9", "max", "jitter\n(mean |\u0394RTT|)", "Limit\n(RTT)"],
+                  [f"{r.get('n')} round trips", _ms(r.get("min")), _ms(r.get("p50")), _ms(r.get("p95")), _ms(r.get("p99")), _ms(r.get("p999")), _ms(r.get("max")), _ms(r.get("jitter_ms")),
                    _ms(lim)]])]
     if half:
-        rows += [Spacer(1, 3), _tbl([["One way (ESTIMATE = round trip / 2)", "min", "p50", "p95", "p99", "p99.9", "max", "", "Limit"],
+        rows += [Spacer(1, 3), _tbl([["One-way delay, estimated (RTT/2)", "min", "p50", "p95", "p99", "p99.9", "max", "", "Limit\n(one-way, RTT/2)"],
                                       ["estimated", h(r.get("min")), h(r.get("p50")), h(r.get("p95")), h(r.get("p99")), h(r.get("p999")), h(r.get("max")), "", h(lim)]])]
     return rows + [
             Spacer(1, 3),
-            _tbl([["Frames", "good", "lost", "lost %", "CRC errors", "repeated", "out of order", "outages", "longest outage"],
+            _tbl([["Frames", "good\n(received)", "lost", "lost\n(% of sent)", "CRC errors", "duplicates", "out of order", "ROK = 0\noutages", "longest\nROK = 0 outage"],
                   ["", f.get("good"), f.get("lost"), f.get("lost_pct"), f.get("crc_errors"), f.get("duplicates"), f.get("out_of_order"), mb.get("outage_count"),
                    f"{mb.get('longest_outage_ms')} ms"]]),
             Spacer(1, 2),
-            Paragraph("Round trip = from the echo in each frame (frame number + send time returned by the other end, minus the time it held the frame): no clock sync. "
-                      "One way is about half of it, an estimate; true one-way needs GPS time (not built in). Lost frames are counted exactly from the frame numbers.", BODY)]
+            Paragraph("Round-trip time (RTT) = measured from the echo carried in each frame (frame number and send time returned by the other end, minus the time it held the frame): one clock, no sync needed. "
+                      "The one-way figure is RTT/2, an estimate that assumes a symmetric path; a measured one-way delay needs GPS time (not built in). "
+                      "Jitter = mean absolute change in RTT between consecutive frames. Lost frames are counted exactly from the frame numbers (a loss in either direction counts).", BODY)]
 
 
 def _relay_rate(mb: dict) -> str:
@@ -165,10 +177,10 @@ def _mb_emulator(mb: dict) -> List:
                            f"Message format: <b>{'Timed' if mb.get('frame_mode') else 'Real Mirrored Bits load'}</b> ({mb.get('codec')}). {_relay_rate(mb)}", BODY),
                  *_mb_latency(mb, t, r),
                  Spacer(1, 3),
-                 _tbl([["ROK availability", "ROK was 0", "Longest outage", "ROK drops", "RBAD events", "CBAD events", "Lost-channel", "Echo alarms"],
+                 _tbl([["Channel availability\n(% of time ROK = 1)", "ROK = 0\n(% of test time)", "Longest\nROK = 0 outage", "ROK drops", "RBAD events", "CBAD events", "LOST events", "RTT_MAX\nalarms"],
                        [f"{mb.get('availability_pct')} %", f"{mb.get('unavail_pct')} %", f"{mb.get('longest_outage_ms')} ms", mb.get("rok_drops"), mb.get("rbad_events"),
                         mb.get("cbad_events"), mb.get("lost_events"), r.get("alarm_events")]]),
-                 *([] if mb.get("frame_mode") else [Spacer(1, 3), _tbl([["Round trip (echo bit)", "min", "p50", "p99", "max", "jitter", "RTT_MAX"],
+                 *([] if mb.get("frame_mode") else [Spacer(1, 3), _tbl([["Round-trip time (RTT), echo bit", "min", "p50", "p99", "max", "jitter\n(mean |\u0394RTT|)", "RTT_MAX\n(alarm limit)"],
                        ["", _ms(r.get("min")), _ms(r.get("p50")), _ms(r.get("p99")), _ms(r.get("max")), _ms(r.get("jitter_ms")), _ms(r.get("rtt_max_ms"))]])]),
                  Spacer(1, 3),
                  _tbl([["Messages", "sent", "received good"] + [k for k in ("parity", "framing", "overrun", "consistency", "crc", "address", "loopback", "timing", "missing")],
@@ -178,7 +190,7 @@ def _mb_emulator(mb: dict) -> List:
     h = mb.get("histogram") or {}
     if h.get("counts"):
         out.append(Spacer(1, 3))
-        out.append(Paragraph(f"Gap between good messages (nominal {h.get('nominal_ms')} ms; exposes radio bunching)", BODY))
+        out.append(Paragraph(f"Time between consecutive good messages received (nominal {h.get('nominal_ms')} ms; exposes radio bunching)", BODY))
         out.append(_tbl([[l.replace("<", "") for l in h["labels"]], [c for c in h["counts"]]]))
     on = [f"{k.replace('_', ' ')} {v:g}" for k, v in imp.items() if k in ("latency_ms", "jitter_ms", "drop_pct", "burst_len_ms", "burst_every_s", "bit_error_pct") and v]
     if on or imp.get("break_link"):
@@ -227,18 +239,18 @@ def _radio_block(s: dict) -> List:
 
 def _hourly_block(hr: dict) -> List:
     f = lambda v: "-" if v is None else f"{v:g}"
-    rows = [["Hour of day", "Round trips", "p50 ms", "p99 ms", "p99.9 ms", "Slowest ms", "Lost frames", "Outages"]]
+    rows = [["Hour of day", "Round trips\n(n)", "RTT p50\n(ms)", "RTT p99\n(ms)", "RTT p99.9\n(ms)", "RTT max\n(ms)", "Frames\nlost", "ROK = 0\noutages"]]
     for h in hr.get("by_hour_of_day") or []:
         rows.append([f"{h['hour']:02d}:00", h["n"], f(h["p50"]), f(h["p99"]), f(h["p999"]), f(h["max"]), h["lost"], h["outages"]])
     for k, label in (("weekday", "Weekdays"), ("weekend", "Weekends")):
         h = (hr.get("kinds") or {}).get(k)
         if h:
             rows.append([label, h["n"], f(h["p50"]), f(h["p99"]), f(h["p999"]), f(h["max"]), h["lost"], h["outages"]])
-    out: List = [Spacer(1, 3), Paragraph("Delay by hour of day (local time) and weekday vs weekend", BODY), _tbl(rows)]
+    out: List = [Spacer(1, 3), Paragraph("Round-trip time (RTT) by hour of day (local time) and weekday vs weekend", BODY), _tbl(rows)]
     hod = hr.get("by_hour_of_day") or []
     if len(hod) > 1:
         ser = lambda k: [(h["hour"], h[k]) for h in hod]
-        out += [Spacer(1, 3), _chart([("p50", ser("p50"), GREEN), ("p99", ser("p99"), TEAL), ("p99.9", ser("p999"), RED), ("slowest", ser("max"), GREY)], "Delay by hour of day (0-23)", "ms")]
+        out += [Spacer(1, 3), _chart([("p50", ser("p50"), GREEN), ("p99", ser("p99"), TEAL), ("p99.9", ser("p999"), RED), ("max", ser("max"), GREY)], "RTT by hour of day (0-23)", "ms")]
     out.append(Paragraph(_x(hr.get("note", "")), SMALL))
     return out
 
@@ -247,15 +259,15 @@ def _combined_block(c: dict) -> List:
     t = c.get("totals") or {}
     f = lambda v: "-" if v is None else f"{v:g}"
     out: List = [Paragraph(f"Scheduled repeats: {_x(c.get('name', ''))}", H2), Paragraph(_x(c.get("schedule_text", "")) + ". " + _x(c.get("coverage_note", "")), BODY),
-                 _tbl([["Runs", "Passed", "Failed", "Missed slots", "Frames sent", "Frames lost", "Worst p99 ms", "Worst p99.9 ms", "Worst slowest ms"],
+                 _tbl([["Runs", "Passed", "Failed", "Missed\nslots", "Messages\nsent", "Messages\nlost", "Worst RTT\np99 (ms)", "Worst RTT\np99.9 (ms)", "Worst RTT\nmax (ms)"],
                        [t.get("runs"), t.get("passed"), t.get("failed"), t.get("missed_slots"), t.get("frames_sent"), t.get("frames_lost"), f(t.get("worst_p99")), f(t.get("worst_p999")), f(t.get("worst_max"))]]),
                  Paragraph(_x(c.get("basis", "")), SMALL)]
     if t.get("bundling_runs"):
         out.append(Paragraph(f"<font color='#b91c1c'><b>Warning:</b></font> the radio seemed to be bundling messages in {t['bundling_runs']} run(s).", BODY))
     if c.get("by_tag"):
-        out += [Spacer(1, 3), _tbl([["Time of day", "Runs", "Failed", "Frames lost", "Worst p99 ms", "Worst p99.9 ms", "Worst slowest ms"]] +
+        out += [Spacer(1, 3), _tbl([["Time of day", "Runs", "Failed", "Messages\nlost", "Worst RTT\np99 (ms)", "Worst RTT\np99.9 (ms)", "Worst RTT\nmax (ms)"]] +
                                    [[x["tag"], x["runs"], x["fails"], x["lost"], f(x["worst_p99"]), f(x["worst_p999"]), f(x["worst_max"])] for x in c["by_tag"]])]
-    out += [Spacer(1, 3), _tbl([["Run", "Started", "Tag", "Result", "Sent", "Lost", "p99 ms", "p99.9 ms", "Slowest ms"]] +
+    out += [Spacer(1, 3), _tbl([["Run", "Started", "Tag", "Result", "Sent\n(messages)", "Lost\n(messages)", "RTT p99\n(ms)", "RTT p99.9\n(ms)", "RTT max\n(ms)"]] +
                                [[x["run_id"], x["start"], x["tag"], x["verdict"] or x["status"], x["sent"], x["lost"], f(x["p99"]), f(x["p999"]), f(x["max"])] for x in c.get("rows") or []])]
     return out
 
@@ -266,14 +278,28 @@ def _mb_basis(s: dict) -> str:
     if not mb.get("emulator"):
         return ""
     if mb.get("frame_mode"):
-        return " (Timed format; one way = half the round trip, an estimate)" if mb.get("limit_basis") == "one_way_est" else " (Timed format; round trip)"
+        return " (Timed format)"
     return " (Real Mirrored Bits load format)"
+
+
+def _limit_text(s: dict, p: dict, r: dict) -> str:
+    """'limit 60 ms RTT at p99': the limit names the quantity it is held against (round trip, one-way A -> B, estimated one-way RTT/2, bit transfer time)."""
+    mb = s.get("mirrored") or {}
+    basis = s.get("basis") or (s.get("endpoints") or {}).get("basis") or (r.get("leg") or {}).get("basis") or "rtt"
+    if mb.get("emulator"):
+        q = ("one-way delay, estimated (RTT/2)" if mb.get("limit_basis") == "one_way_est" else "RTT") if mb.get("frame_mode") else "bit transfer time"
+    elif basis == "up":
+        route = _route(r)
+        q = f"one-way delay {route}" if route else "one-way delay"
+    else:
+        q = "RTT"
+    return f"limit {p.get('threshold_ms')} ms {q} at {_pct_name(p.get('rule', {}).get('percentile', 99))}"
 
 
 def _trip_section(store, r) -> List:
     s, p = r["summary"] or {}, r["profile"]
     out = [Paragraph(f"{p.get('name', 'Test')} &nbsp; <font size=9 color='#5c6b7a'>(run {r['id']}, {r['started_at']})</font>", H2),
-           _banner(r["verdict"], f"&nbsp; {p.get('transport', '').upper()} - limit {p.get('threshold_ms')} ms on p{p.get('rule', {}).get('percentile', 99)}" + _mb_basis(s))]
+           _banner(r["verdict"], f"&nbsp; {p.get('transport', '').upper()} - {_limit_text(s, p, r)}" + _mb_basis(s))]
     out += _leg_lines(r)
     out += _reasons(s)
     if s.get("error"):
@@ -281,9 +307,17 @@ def _trip_section(store, r) -> List:
         return out
     rt = s.get("rtt_ms") or {}
     out.append(Spacer(1, 4))
-    out.append(_tbl([["Typical (p50)", "p95", "p99", "Slowest", "Jitter", "Sent", "Lost", "Over limit"],
+    q, ow = _qty(s), (s.get("basis") or (s.get("endpoints") or {}).get("basis") or (r.get("leg") or {}).get("basis")) == "up"
+    late_h = f"Late\n({'OWD' if ow else 'RTT' if q == 'RTT' else 'bit transfer'} > {s.get('threshold_ms')} ms)" if s.get("threshold_ms") is not None else "Late"
+    out.append(_tbl([[f"{q}\np50", f"{q}\np95", f"{q}\np99", f"{q}\nmax", "Jitter\n(mean |\u0394RTT|)", "Sent\n(messages)", "Lost\n(% of sent)", late_h],
                      [_ms(rt.get("p50")), _ms(rt.get("p95")), _ms(rt.get("p99")), _ms(rt.get("max")), _ms(s.get("jitter_ms")), s.get("sent"),
                       f"{s.get('lost')} ({s.get('loss_pct')} %)", s.get("over_threshold")]]))
+    if ow and isinstance(s.get("up_ms"), dict):
+        a_, b_ = _route(r).split(" \u2192 ") if " \u2192 " in _route(r) else ("sender", "receiver")
+        ups = [("up_ms", f"OWD {a_} \u2192 {b_}")] + ([("down_ms", f"OWD {b_} \u2192 {a_}")] if (s.get("down_ms") or {}).get("p50") is not None else [])
+        out.append(Spacer(1, 3))
+        out.append(_tbl([["One-way delay (synced clocks)", "p50", "p95", "p99", "max"]] +
+                        [[lbl, _ms(s[k].get("p50")), _ms(s[k].get("p95")), _ms(s[k].get("p99")), _ms(s[k].get("max"))] for k, lbl in ups]))
     pth = s.get("path") or {}
     if pth.get("kind") == "wifi":
         out.append(Spacer(1, 3))
@@ -305,14 +339,14 @@ def _trip_section(store, r) -> List:
     out += _radio_block(s)
     idle = (s.get("idle") or {}).get("gaps") or []
     if idle:
-        out.append(Paragraph("First message after a quiet period", H3))
-        out.append(_tbl([["Quiet for", "Tests", "Fastest", "Median", "Slowest", "Lost"]] + [[f"{g['gap_s']:g} s", g["count"], _ms(g["min_ms"]), _ms(g["median_ms"]), _ms(g["max_ms"]), g["lost"]] for g in idle]))
+        out.append(Paragraph("First message after a quiet period (RTT)", H3))
+        out.append(_tbl([["Quiet for", "Tests", "RTT min", "RTT median", "RTT max", "Lost"]] + [[f"{g['gap_s']:g} s", g["count"], _ms(g["min_ms"]), _ms(g["median_ms"]), _ms(g["max_ms"]), g["lost"]] for g in idle]))
     ints = store.run_intervals(r["id"])
     if ints:
         thr = p.get("threshold_ms", 60)
         f = lambda k: [(i["t_offset_s"], None if i[k] is None else i[k] / 1000.0) for i in ints]
         out.append(Spacer(1, 4))
-        out.append(_chart([("p50", f("p50_us"), GREEN), ("p99", f("p99_us"), TEAL), ("slowest", f("max_us"), GREY)], "Delay per second", "ms", hline=thr))
+        out.append(_chart([("p50", f("p50_us"), GREEN), ("p99", f("p99_us"), TEAL), ("slowest", f("max_us"), GREY)], f"{'RTT' if q == 'RTT' else 'Bit transfer time'} per second (p50, p99, max)", "ms", hline=thr))
     return out
 
 
@@ -331,19 +365,19 @@ def _steps_block(s) -> List:
     from .gen.run import fmt_mbps
     lim = sp.get("limit") or {}
     pc = lim.get("latency_percentile") or 99
-    dl = "Slowest" if pc == 100 else f"p{pc} delay"
-    parts = ([f"lost \u2264 {lim['max_loss_pct']:g} %"] if lim.get("max_loss_pct") is not None else []) + ([f"{dl.lower()} \u2264 {lim['max_latency_ms']:g} ms"] if lim.get("max_latency_ms") is not None else [])
+    dl = "OWD max" if pc == 100 else f"OWD p{pc}"
+    parts = ([f"packet loss \u2264 {lim['max_loss_pct']:g} % of packets sent"] if lim.get("max_loss_pct") is not None else []) + ([f"{dl} \u2264 {lim['max_latency_ms']:g} ms"] if lim.get("max_latency_ms") is not None else [])
     out = [Paragraph("Throughput in steps", H3),
            Paragraph(f"<b><font size=13 color='{'#15803d' if sp.get('clean_step') else '#b91c1c'}'>{_x(sp.get('headline', ''))}</font></b>", BODY)]
     f = sp.get("flood")
-    top = f"Top rate {fmt_mbps(sp.get('top_mbps'))} Mb/s" + (f", measured by a {f['duration_s']:g} s flood ({fmt_mbps(f['sent_mbps'])} Mb/s sent, {fmt_mbps(f['got_mbps'])} Mb/s arrived)" if f else " (typed)")
-    out.append(Paragraph(_x(f"{top}. {sp.get('step_s', 10):g} s per step. A step is clean when {' and '.join(parts) or 'something arrives'}."), SMALL))
-    rows = [["Step", "Rate asked", "Sent Mb/s", "Got Mb/s", "Lost", dl, "Clean", "Why / note"]]
+    top = f"Top offered load {fmt_mbps(sp.get('top_mbps'))} Mbit/s" + (f", measured by a {f['duration_s']:g} s flood ({fmt_mbps(f['sent_mbps'])} Mbit/s sent, {fmt_mbps(f['got_mbps'])} Mbit/s received)" if f else " (typed)")
+    out.append(Paragraph(_x(f"{top}. {sp.get('step_s', 10):g} s per step. A step is clean when {' and '.join(parts) or 'something arrives'} (OWD = one-way delay, worst stream; rates count Ethernet frame bytes without FCS, preamble and inter-frame gap)."), SMALL))
+    rows = [["Step", "Offered load", "Sent\n(Mbit/s)", "Received\n(Mbit/s)", "Packet loss\n(% of sent)", dl, "Clean", "Why / note"]]
     for r in sp.get("rows") or []:
         ran = r.get("state") in ("done", "stopped")
         mark = "\u2713" if r.get("clean") is True else "\u2717" if r.get("clean") is False else "-"
         why = "not sent" if r.get("state") == "skipped" else "stopped before it ended" if r.get("state") == "stopped" else "; ".join(x for x in (r.get("why"), r.get("note")) if x)
-        rows.append([f"{r['n']} of {r['of']}", f"{fmt_mbps(r.get('asked_mbps'))} Mb/s", fmt_mbps(r["sent_mbps"]) if ran else "-", fmt_mbps(r["got_mbps"]) if ran else "-",
+        rows.append([f"{r['n']} of {r['of']}", f"{fmt_mbps(r.get('asked_mbps'))} Mbit/s", fmt_mbps(r["sent_mbps"]) if ran else "-", fmt_mbps(r["got_mbps"]) if ran else "-",
                      f"{r['loss_pct']:g} % ({r['lost']:,})" if ran else "-", _ms(r.get("delay_ms")) if ran and r.get("delay_ms") is not None else "-", mark, Paragraph(_x(why), SMALL)])
     out.append(_tbl(rows, [16 * mm, 22 * mm, 18 * mm, 18 * mm, 28 * mm, 20 * mm, 12 * mm, 52 * mm]))
     for n in sp.get("notes") or []:
@@ -351,8 +385,8 @@ def _steps_block(s) -> List:
     done = [r for r in sp.get("rows") or [] if r.get("state") in ("done", "stopped")]
     if len(done) > 1:
         out.append(Spacer(1, 4))
-        out.append(_chart([("everything arrives", [(r["sent_mbps"], r["sent_mbps"]) for r in done], GREY), ("got", [(r["sent_mbps"], r["got_mbps"]) for r in done], TEAL)],
-                          "What arrived at each rate (x: sent, Mb/s)", "Mb/s"))
+        out.append(_chart([("everything arrives", [(r["sent_mbps"], r["sent_mbps"]) for r in done], GREY), ("received", [(r["sent_mbps"], r["got_mbps"]) for r in done], TEAL)],
+                          "Received rate at each sent rate (x: sent, Mbit/s)", "Mbit/s"))
     return out
 
 
@@ -372,23 +406,24 @@ def _measure_cell(m, key):
         lat = None if v is None else v / 2
     else:
         lat = (m.get("lat_ms") or {}).get(pc)
-    return f"loss {_fmt(m['loss_pct'], '%')}<br/>delay {_fmt(lat, 'ms')}<br/>jitter {_fmt(m.get('jitter_ms'), 'ms')}<br/>{_fmt(m['rx_mbps'], 'Mb/s')}"
+    lbl = f"OWD est. (RTT/2) {pc}" if t.get("latency_basis") == "half_rtt" else f"OWD {pc}"
+    return f"loss {_fmt(m['loss_pct'], '%')} of sent<br/>{lbl} {_fmt(lat, 'ms')}<br/>jitter {_fmt(m.get('jitter_ms'), 'ms')}<br/>received {_fmt(m['rx_mbps'], 'Mbit/s')}"
 
 
 def _target_text(t: dict) -> str:
     out = []
     if t.get("max_loss_pct") is not None:
-        out.append(f"loss &lt;= {t['max_loss_pct']:g} %")
+        out.append(f"loss &lt;= {t['max_loss_pct']:g} % of sent")
     if t.get("max_latency_ms"):
         pc = t.get("latency_percentile", 99)
-        what = "one-way est. (RTT/2)" if t.get("latency_basis") == "half_rtt" else "delay"
+        what = "one-way delay, est. (RTT/2)" if t.get("latency_basis") == "half_rtt" else "one-way delay (OWD)"
         out.append(f"{what} {'max' if pc == 100 else 'p' + str(pc)} &lt;= {t['max_latency_ms']:g} ms")
     if t.get("max_jitter_ms"):
         out.append(f"jitter &lt;= {t['max_jitter_ms']:g} ms")
     if t.get("min_throughput_mbps"):
-        out.append(f"throughput &gt;= {t['min_throughput_mbps']:g} Mb/s")
+        out.append(f"received rate &gt;= {t['min_throughput_mbps']:g} Mbit/s")
     if t.get("min_availability_pct") is not None:
-        out.append(f"available &gt;= {t['min_availability_pct']:g} %")
+        out.append(f"availability &gt;= {t['min_availability_pct']:g} % of test time")
     if t.get("max_outage_ms") is not None:
         out.append(f"outage &lt;= {t['max_outage_ms']:g} ms")
     return "<br/>".join(out) or "none"
@@ -444,7 +479,7 @@ def _avail_block(s: dict) -> List:
     if not xs or s.get("steps"):
         return []
     out: List = [Paragraph("Availability and outages", H3)]
-    rows = [["Stream", "Available", "Errored s", "Severely errored s", "Unavailable s", "Longest lost run", "Outages", "Longest", "Total"]]
+    rows = [["Stream", "Availability\n(% of test time)", "Errored\nseconds", "Severely\nerrored s", "Unavailable\nseconds", "Longest loss\nrun (packets)", "Outages", "Longest\noutage", "Total\noutage"]]
     for x in xs:
         a, o = x["avail"], x.get("outages") or {}
         rows.append([Paragraph(_x(x["name"]), SMALL), "-" if a["availability_pct"] is None else f"{a['availability_pct']:g} %", a["es"], a["ses"], a["uas"], a["longest_loss_pkts"],
@@ -456,7 +491,7 @@ def _avail_block(s: dict) -> List:
             continue
         hist = ", ".join(f"{l}: {n}" for l, n in zip(o["hist_labels"], o["hist"]) if n)
         out.append(Paragraph(f"<b>{_x(x['name'])}: outages</b> (by length - {_x(hist)})", SMALL))
-        lst = [["#", "Start (s into run)", "End", "Lasted", "Packets lost"]]
+        lst = [["#", "Start (s into run)", "End (s into run)", "Lasted", "Packets lost"]]
         for k, e in enumerate(o["list"][:40], 1):
             lst.append([k, "-" if e["start_s"] is None else f"{e['start_s']:g}", "not back" if e["open"] else ("-" if e["end_s"] is None else f"{e['end_s']:g}"),
                         _outage_text(e["ms"]), "-" if e["lost"] is None else e["lost"]])
@@ -487,22 +522,24 @@ def _gen_section(store, r) -> List:
     if s.get("testset"):
         out += _testset_block(s)
     out.append(Spacer(1, 4))
-    out.append(_tbl([["Sent", "Received", "Lost", "Throughput sent", "Throughput received", "Delay p99 (one-way)"],
-                     [f"{t['tx_pkts']:,}", f"{t['rx_pkts']:,}", f"{t['lost']:,} ({t['loss_pct']} %)", f"{t['tx_mbps']} Mb/s", f"{t['rx_mbps']} Mb/s",
+    out.append(_tbl([["Packets\nsent", "Packets\nreceived", "Packets lost\n(% of sent)", "Sent rate\n(Mbit/s)", "Received rate\n(Mbit/s)", "One-way delay p99\n(sender \u2192 receiver)"],
+                     [f"{t['tx_pkts']:,}", f"{t['rx_pkts']:,}", f"{t['lost']:,} ({t['loss_pct']} %)", f"{t['tx_mbps']}", f"{t['rx_mbps']}",
                       _ms((t.get("lat_ms") or {}).get("p99")) if c.get("valid") else "clocks not synced"]]))
-    rows = [["Stream", "Type / from \u2192 to", "Size", "Sent Mb/s", "Recv Mb/s", "pps", "Loss", "Delay p50 / p99 / max", "Jitter", "Round trip"]]
+    out.append(Paragraph("Rates count Ethernet frame bytes (no FCS, preamble or inter-frame gap); for TCP streams, payload bytes. One-way delay needs synced clocks. "
+                         "Jitter = RFC 3550 interarrival jitter (smoothed), averaged over the test.", SMALL))
+    rows = [["Stream", "Type\nfrom \u2192 to", "Frame\nsize", "Sent\n(Mbit/s)", "Received\n(Mbit/s)", "Received\n(packets/s)", "Packet loss\n(% of sent)", "One-way delay (ms)\np50 / p99 / max", "Jitter\n(RFC 3550)", "RTT\navg"]]
     for x in s["streams"]:
         lat = x.get("lat_ms") or {}
         rows.append([x["name"], Paragraph(f"{_x(x['type'])}<br/>{_x(_stream_route(x))}", SMALL), x["size"], x["tx"]["mbps"], x["rx"]["mbps"], f"{x['rx']['pps']:.0f}", f"{x['loss_pct']} %",
-                     "-" if not lat else f"{_ms(lat['p50'], 2)} / {_ms(lat['p99'], 2)} / {_ms(lat['max'], 2)}", _ms(x.get("jitter_ms")), _ms((x.get("rtt_ms") or {}).get("avg"))])
+                     "-" if not lat else " / ".join("-" if lat.get(k) is None else f"{lat[k]:.2f}" for k in ("p50", "p99", "max")), _ms(x.get("jitter_ms")), _ms((x.get("rtt_ms") or {}).get("avg"))])
     pr = s.get("pairs") or []
     if len(pr) > 1 or (pr and len(s["streams"]) > 1):
         out.append(Paragraph("Each pair of Pis", H3))
-        out.append(_tbl([["From", "To", "Streams", "Sent", "Received", "Lost", "Sent Mb/s", "Recv Mb/s", "Jitter", "Delay p99"]] +
+        out.append(_tbl([["From", "To", "Streams", "Packets\nsent", "Packets\nreceived", "Packets lost\n(% of sent)", "Sent\n(Mbit/s)", "Received\n(Mbit/s)", "Jitter\n(RFC 3550)", "One-way\ndelay p99"]] +
                         [[g["src"], g["dst"], g.get("streams"), f"{g.get('tx_pkts', 0):,}", f"{g.get('rx_pkts', 0):,}", f"{g.get('lost', 0):,} ({g.get('loss_pct')} %)", g.get("tx_mbps"),
                           g.get("rx_mbps"), _ms(g.get("jitter_ms")), _ms((g.get("lat_ms") or {}).get("p99")) if isinstance(g.get("lat_ms"), dict) else "-"] for g in pr]))
     out.append(Paragraph("Streams", H3))
-    out.append(_tbl(rows, [32 * mm, 18 * mm, 24 * mm, 16 * mm, 16 * mm, 13 * mm, 14 * mm, 38 * mm, 14 * mm, 18 * mm]))
+    out.append(_tbl(rows, [19 * mm, 17 * mm, 12 * mm, 15 * mm, 16 * mm, 17 * mm, 18 * mm, 31 * mm, 16 * mm, 13 * mm]))
     out += _avail_block(s)
     ints = store.run_gen_intervals(r["id"])
     if ints:
@@ -520,23 +557,23 @@ def _gen_section(store, r) -> List:
                 d["jit"].append(i["jitter_us"] / 1000.0)
         ts = sorted(by)
         out.append(Spacer(1, 4))
-        out.append(_chart([("sent", [(t_, by[t_]["tx"]) for t_ in ts], GREY), ("received", [(t_, by[t_]["rx"]) for t_ in ts], TEAL)], "Throughput per second", "Mb/s"))
+        out.append(_chart([("sent", [(t_, by[t_]["tx"]) for t_ in ts], GREY), ("received", [(t_, by[t_]["rx"]) for t_ in ts], TEAL)], "Sent and received rate per second", "Mbit/s"))
         if any(by[t_]["lat"] for t_ in ts):
             lim = (p.get("gen", {}).get("rule") or {}).get("max_latency_ms")
-            out.append(_chart([("average", [(t_, (sum(by[t_]["lat"]) / len(by[t_]["lat"])) if by[t_]["lat"] else None) for t_ in ts], GREEN),
-                               ("p95", [(t_, max(by[t_]["p95"]) if by[t_]["p95"] else None) for t_ in ts], TEAL),
-                               ("jitter", [(t_, max(by[t_]["jit"]) if by[t_]["jit"] else None) for t_ in ts], GREY)], "One-way delay and jitter per second", "ms", hline=lim))
-        out.append(_chart([("lost (cumulative)", [(t_, by[t_]["lost"]) for t_ in ts], RED)], "Packets lost so far", "packets"))
+            out.append(_chart([("OWD average", [(t_, (sum(by[t_]["lat"]) / len(by[t_]["lat"])) if by[t_]["lat"] else None) for t_ in ts], GREEN),
+                               ("OWD p95", [(t_, max(by[t_]["p95"]) if by[t_]["p95"] else None) for t_ in ts], TEAL),
+                               ("jitter", [(t_, max(by[t_]["jit"]) if by[t_]["jit"] else None) for t_ in ts], GREY)], "One-way delay (OWD) and jitter per second", "ms", hline=lim))
+        out.append(_chart([("lost (cumulative)", [(t_, by[t_]["lost"]) for t_ in ts], RED)], "Packets lost (cumulative)", "packets"))
     rule = (p.get("gen") or {}).get("rule") or {}
-    lim = [f"loss <= {rule['max_loss_pct']} %"] if rule.get("max_loss_pct") is not None else []
+    lim = [f"packet loss <= {rule['max_loss_pct']} % of packets sent"] if rule.get("max_loss_pct") is not None else []
     if rule.get("max_latency_ms"):
-        lim.append(f"delay p{rule.get('latency_percentile', 99)} <= {rule['max_latency_ms']} ms")
+        lim.append(f"one-way delay {_pct_name(rule.get('latency_percentile', 99))} <= {rule['max_latency_ms']} ms")
     if rule.get("max_jitter_ms"):
-        lim.append(f"jitter <= {rule['max_jitter_ms']} ms")
+        lim.append(f"jitter (RFC 3550) <= {rule['max_jitter_ms']} ms")
     if rule.get("min_throughput_mbps"):
-        lim.append(f"throughput >= {rule['min_throughput_mbps']} Mb/s")
+        lim.append(f"received rate >= {rule['min_throughput_mbps']} Mbit/s")
     if rule.get("min_availability_pct") is not None:
-        lim.append(f"available >= {rule['min_availability_pct']:g} %")
+        lim.append(f"availability >= {rule['min_availability_pct']:g} % of test time")
     if rule.get("max_outage_ms") is not None:
         lim.append(f"longest outage <= {rule['max_outage_ms']:g} ms")
     out.append(Paragraph("Pass rule: " + ("each application's own target (see the table at the top)" if s.get("testset") else ", ".join(lim) or "none"), SMALL))
@@ -559,7 +596,7 @@ def _sniff_section(store, r) -> List:
         return out
     out.append(Spacer(1, 4))
     out.append(_tbl([["Packets", "Bytes", "Duration", "Average rate", "Longest quiet gap", "Errors / CRC failures"],
-                     [f"{a['packets']:,}", f"{a['bytes']:,}", f"{a['duration_s']} s", f"{a.get('pps') or '-'} pkt/s, {a.get('mbps') or '-'} Mb/s", f"{a.get('max_gap_ms', 0)} ms",
+                     [f"{a['packets']:,}", f"{a['bytes']:,}", f"{a['duration_s']} s", f"{a.get('pps') or '-'} packets/s, {a.get('mbps') or '-'} Mbit/s (captured bytes)", f"{a.get('max_gap_ms', 0)} ms",
                       f"{a.get('errors', 0)} / {a.get('crc_failures', 0)}"]]))
     if a.get("protocols"):
         out.append(Paragraph("Protocols", H3))
@@ -678,10 +715,10 @@ def build_comparison(store, run_ids: List[int], hostname: Optional[str] = None, 
                             ch["title"] + ": share of messages (%) at least this fast (ms)" + (f"; limit {ch['limit_ms']:g} ms" if ch.get("limit_ms") else ""), "%", height=62 * mm))
     elif ch:
         story.append(_chart([(f"{s['letter']} received", list(zip(s["t"], s["rx_mbps"])), CMP_COLORS[i]) for i, s in enumerate(ch["series"])],
-                            "Received per second (Mb/s), each test from 0 s", "Mb/s", height=50 * mm))
+                            "Received rate per second (Mbit/s), each test from 0 s", "Mbit/s", height=50 * mm))
         if any(v is not None for s in ch["series"] for v in s["lat_ms"]):
             story.append(_chart([(f"{s['letter']} delay", list(zip(s["t"], s["lat_ms"])), CMP_COLORS[i]) for i, s in enumerate(ch["series"])],
-                                "Average one-way delay per second (ms)", "ms", height=42 * mm))
+                                "Average one-way delay (OWD) per second (ms)", "ms", height=42 * mm))
     if ch:
         story.append(Paragraph(_x(ch["note"]), SMALL))
     story.append(Spacer(1, 6))
@@ -727,21 +764,24 @@ def build_report(store, run_ids: List[int], title: str = "Link test report", hos
         s = r["summary"] or {}
         if s.get("kind") == "generator":
             t = s.get("totals") or {}
-            key = f"{t.get('rx_mbps', '-')} Mb/s, loss {t.get('loss_pct', '-')} %"
+            key = f"{t.get('rx_mbps', '-')} Mbit/s received, loss {t.get('loss_pct', '-')} % of packets sent"
             kind = "Test set" if s.get("testset") else "Traffic generator"
         elif s.get("kind") == "sniffer":
             a = s.get("analysis") or {}
             key = f"{a.get('packets', 0):,} packets, {a.get('bytes', 0):,} bytes"
             kind = "Traffic capture"
         else:
-            key = f"p99 {_ms((s.get('rtt_ms') or {}).get('p99'))}, loss {s.get('loss_pct', '-')} %"
+            if s.get("basis") == "up" and s.get("up_ms"):          # judged one way: the key figure is the one-way delay that was judged
+                key = f"One-way delay p99 {_ms((s.get('up_ms') or {}).get('p99'))}, loss {s.get('loss_pct', '-')} % of messages sent"
+            else:
+                key = f"{_qty(s)} p99 {_ms((s.get('rtt_ms') or {}).get('p99'))}, loss {s.get('loss_pct', '-')} % of messages sent"
             kind = (r.get("transport") or "").upper()
         rt = _route(r) if s.get("kind") not in ("generator", "sniffer") else ""
         if s.get("kind") == "generator" and s.get("nodes"):
             rt = ", ".join(str(n) for n in s["nodes"])
         nm = (r["profile"] or {}).get("name", "")
         nm = Paragraph(_x(nm) + f"<br/><font size=7 color='#5c6b7a'>{_x(rt)}</font>", SMALL) if rt else nm
-        summ.append([r["id"], nm, kind, r["started_at"], r["verdict"] or r["status"], key])
+        summ.append([r["id"], nm, kind, r["started_at"], r["verdict"] or r["status"], Paragraph(_x(key), SMALL_INK)])      # wraps inside its column
     story.append(_tbl(summ, [8 * mm, 52 * mm, 28 * mm, 34 * mm, 16 * mm, 40 * mm]))
     if repeat:
         story.append(PageBreak())

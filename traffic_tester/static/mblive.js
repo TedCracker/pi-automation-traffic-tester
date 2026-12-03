@@ -8,7 +8,7 @@ const POLL_MS = 250, TRAVEL_MS = 1500, MAX_CHIPS = 16;
 const REASON_TEXT = { parity: 'parity error', framing: 'framing error / not a message', overrun: 'receive overrun', consistency: 'the 3 copies of a bit disagreed', crc: 'CRC did not match (damaged frame)', address: 'wrong ID (not our RX_ID)',
   loopback: 'our own TX_ID: hearing ourselves (loopback)', timing: 'arrived too late (inter-arrival over K x nominal)', missing: 'a message was missing' };
 const REJECT_ORDER = ['parity', 'framing', 'overrun', 'consistency', 'crc', 'address', 'loopback', 'timing', 'missing'];
-const CHIPS = [['lat', '+50 ms', { latency_ms: 50 }, { latency_ms: 0 }, c => c.latency_ms > 0 && !c.jitter_ms], ['jit', '±10 ms jitter', { jitter_ms: 10 }, { jitter_ms: 0 }, c => c.jitter_ms > 0],
+const CHIPS = [['lat', '+50 ms each way', { latency_ms: 50 }, { latency_ms: 0 }, c => c.latency_ms > 0 && !c.jitter_ms], ['jit', '±10 ms jitter', { jitter_ms: 10 }, { jitter_ms: 0 }, c => c.jitter_ms > 0],
   ['drop', '10 % drop', { drop_pct: 10 }, { drop_pct: 0 }, c => c.drop_pct > 0], ['err', 'Bit errors', { bit_error_pct: 5 }, { bit_error_pct: 0 }, c => c.bit_error_pct > 0]];
 const f1 = v => v == null ? '–' : (+v).toFixed(v >= 100 ? 0 : v >= 10 ? 1 : 2);
 const n0 = v => v == null ? '–' : Number(v).toLocaleString();
@@ -29,7 +29,7 @@ export function mountMB(root, opts = {}) {
     </div>
     <div class="mbctl" data-testid="mb-controls"><button class="btn" id="mbBreak" data-testid="mb-break-link">Break link</button>
       <span class="mbchips" id="mbChips">${CHIPS.map(([k, l]) => `<button type="button" class="mbchip" data-chip="${k}" aria-pressed="false">${l}</button>`).join('')}</span>
-      <span class="muted mbhint">Tap a “Sends” square to flip that bit. The chips add the problem on both directions, right now.</span></div>
+      <span class="muted mbhint">Tap a “Sends” square to flip that bit. The chips add the problem in both directions, right now (+50 ms each way adds 100 ms to the RTT).</span></div>
     <div class="mbtabs" role="tablist" id="mbTabs">${[['numbers', 'Numbers'], ['charts', 'Charts'], ['events', 'Event log'], ['settings', 'Settings'], ['about', 'How it works']].map(([k, l]) => `<button role="tab" data-tab="${k}">${l}</button>`).join('')}</div>
     <div class="mbpane" id="mbPane"></div></div>`;
   const q = s => $(s, root);
@@ -95,7 +95,7 @@ export function mountMB(root, opts = {}) {
     const sq = (i, bits, tap) => { const on = (bits >> i) & 1, reserved = tap && echo === i + 1; return `<button type="button" class="mbsq ${on ? 'on' : ''} ${reserved ? 'echo' : ''}" ${tap && !reserved ? `data-flip="${i + 1}" data-side="${loc ? 'local' : 'remote'}" aria-pressed="${on}"` : 'disabled tabindex="-1"'} aria-label="${tap ? 'TMB' : 'RMB'}${i + 1} ${on ? 1 : 0}${reserved ? ' (echo)' : ''}" title="${tap ? 'TMB' : 'RMB'}${i + 1}${reserved ? ' - reserved for the round-trip echo' : ''}">${i + 1}${reserved ? '<small>echo</small>' : ''}</button>`; };
     const row = (bits, tap) => [0, 1, 2, 3, 4, 5, 6, 7].map(i => sq(i, bits, tap)).join('');
     return `<div class="mbname"><b>${esc(e.label || e.name)}</b> <span class="pill na mbproto">${esc(nm('proto'))} ${esc(e.proto)}</span>${e.role ? ` <small class="muted" data-testid="mb-role">${esc(e.role)}</small>` : ''}</div>
-      ${fr ? `<div class="muted" data-testid="mb-frames" style="font-size:.85em">Frames: ${fr.good} good · ${fr.lost} lost · ${fr.crc_errors} CRC errors · ${fr.duplicates + fr.out_of_order} repeated / out of order${e.rtt && e.rtt.p999 != null ? ` · round trip p50 ${e.rtt.p50} / p99.9 ${e.rtt.p999} / max ${e.rtt.max} ms` : ''}</div>` : ''}
+      ${fr ? `<div class="muted" data-testid="mb-frames" style="font-size:.85em">Frames: ${fr.good} good · ${fr.lost} lost · ${fr.crc_errors} CRC errors · ${fr.duplicates + fr.out_of_order} repeated / out of order${e.rtt && e.rtt.p999 != null ? ` · RTT p50 ${e.rtt.p50} / p99.9 ${e.rtt.p999} / max ${e.rtt.max} ms` : ''}</div>` : ''}
       <div class="mbrowl">Sends TMB 1–8 <small class="muted">${loc ? 'tap to flip' : 'tap flips it on that Pi'}</small></div><div class="mbsqs" data-testid="mb-tmb">${row(echo ? tx : tmb, true)}</div>
       <div class="mbrowl">Receives RMB 1–8</div><div class="mbsqs" data-testid="mb-rmb">${row(e.rmb | 0, false)}</div>
       <div class="mblamps"><span class="mbrok ${e.rok ? 'ok' : e.health === 'waiting' ? 'wait' : 'bad'}" data-testid="mb-rok"><i></i>ROK</span>
@@ -118,7 +118,7 @@ export function mountMB(root, opts = {}) {
       el.classList.toggle('grey', !!down);
       $('.mblabel', el).textContent = `${from} → ${to}: nonstop messages`;
       const rate = snd ? snd.tx_rate : null, nom = snd ? snd.nominal_ms : null;
-      $('.mbrate', el).textContent = (rate != null ? `${n0(Math.round(rate))} msg/s · ${f1(nom)} ms each` : '') + (ow != null ? ` · ≈ ${f1(ow)} ms one way` : '') + (down ? ' · channel failed' : '');
+      $('.mbrate', el).textContent = (rate != null ? `${n0(Math.round(rate))} msg/s · ${f1(nom)} ms per message` : '') + (ow != null ? ` · ≈ ${f1(ow)} ms one-way est. (RTT/2)` : '') + (down ? ' · channel failed' : '');
     };
     lane('ab', nameA, nameB, a, b); lane('ba', nameB, nameA, b, a);
     const imp = (d.local.impair || {}), brk = !!imp.break_link;
@@ -218,21 +218,22 @@ export function mountMB(root, opts = {}) {
     const R = near.rtt || {}, c = near.channel || {};
     const rejRows = REJECT_ORDER.map(k => `<tr><td>${REASON_TEXT[k] ? esc(k) : k}</td>${cols.map(e => `<td>${n0((e.counters.rejects || {})[k])}</td>`).join('')}</tr>`).join('');
     const stat = (e, k) => e.channel[k];
-    return `<div class="tiles t5" data-testid="mb-tiles">${tile('Bit transfer time (≈ RTT/2)', R.n ? f1(R.last / 2) + ' ms' : '–', R.n ? `p50 ${f1(R.p50 / 2)} · p99 ${f1(R.p99 / 2)} · max ${f1(R.max / 2)} ms` : 'waiting for the echo', R.alarm ? 'bad' : 'good')}
-      ${tile('Round trip (echo bit)', R.n ? f1(R.last) + ' ms' : '–', R.n ? `jitter ${f1(R.jitter_ms)} ms · limit ${f1(R.rtt_max_ms)} ms` : '', R.alarm ? 'bad' : '')}
-      ${tile('ROK availability', f1(c.availability_pct) + ' %', `unavailable ${f1(c.unavail_pct)} % · window ${f1(c.window_unavail_pct)} %`, c.unavail_pct > 0.1 ? 'warn' : 'good')}
-      ${tile('Longest outage', f1(c.longest_outage_ms) + ' ms', `${n0(c.outage_count)} outage(s) · ${n0(c.rok_drops)} ROK drops`, c.longest_outage_ms ? 'warn' : 'good')}
-      ${tile('RBAD / CBAD events', `${n0(c.rbad_events)} / ${n0(c.cbad_events)}`, `lost-channel ${n0(c.lost_events)}`, c.rbad_events || c.cbad_events ? 'bad' : 'good')}</div>
+    const fr = /^Trip frame/.test(near.codec || ''), win = fr ? 'whole test' : 'last 5,000 echoes', setg = near.settings || {};
+    return `<div class="tiles t5" data-testid="mb-tiles">${tile(`${fr ? 'One-way delay, est. (RTT/2)' : 'Bit transfer time (≈ RTT/2)'} ${tip(fr ? 'owd_est' : 'bit_transfer')}`, R.n ? f1(R.last / 2) + ' ms' : '–', R.n ? `latest · p50 ${f1(R.p50 / 2)} · p99 ${f1(R.p99 / 2)} · max ${f1(R.max / 2)} ms (${win})` : 'waiting for the echo', R.alarm ? 'bad' : 'good')}
+      ${tile(`${fr ? 'RTT (frame echo), latest' : 'RTT (echo bit), latest'} ${tip('rtt')}`, R.n ? f1(R.last) + ' ms' : '–', R.n ? `jitter (mean |ΔRTT|) ${f1(R.jitter_ms)} ms · alarm above RTT_MAX ${f1(R.rtt_max_ms)} ms` : '', R.alarm ? 'bad' : '')}
+      ${tile(`Channel availability (ROK = 1) ${tip('chan_avail')}`, f1(c.availability_pct) + ' %', `ROK = 0 for ${f1(c.unavail_pct)} % of the time · last ${f1(setg.cbad_window_s)} s: ${f1(c.window_unavail_pct)} %`, c.unavail_pct > 0.1 ? 'warn' : 'good')}
+      ${tile(`Longest outage (ROK = 0) ${tip('The longest unbroken stretch with ROK at 0.')}`, f1(c.longest_outage_ms) + ' ms', `${n0(c.outage_count)} outage(s) · ${n0(c.rok_drops)} ROK drops`, c.longest_outage_ms ? 'warn' : 'good')}
+      ${tile('RBAD / CBAD events', `${n0(c.rbad_events)} / ${n0(c.cbad_events)}`, `channel-lost events ${n0(c.lost_events)}`, c.rbad_events || c.cbad_events ? 'bad' : 'good')}</div>
       <div class="scroll"><table class="mbtbl"><thead><tr><th>Messages</th>${cols.map(e => `<th>${esc(e.label || e.name)} (${esc(e.proto)})</th>`).join('')}</tr></thead><tbody>
         <tr><td>sent</td>${cols.map(e => `<td>${n0(e.counters.tx_msgs)}</td>`).join('')}</tr><tr><td>received good</td>${cols.map(e => `<td>${n0(e.counters.rx_good)}</td>`).join('')}</tr>
         <tr class="mbsub"><td colspan="${cols.length + 1}">rejected, by reason ${tip('Every message is checked: characters (parity / framing / overrun), the 3 copies of each bit, the ID, and how late it came. A rejected or missing message puts ROK to 0 at once.')}</td></tr>${rejRows}
         <tr><td>ROK drops (1→0)</td>${cols.map(e => `<td>${n0(stat(e, 'rok_drops'))}</td>`).join('')}</tr>
-        <tr><td>unavailability</td>${cols.map(e => `<td>${f1(stat(e, 'unavail_pct'))} %</td>`).join('')}</tr></tbody></table></div>
+        <tr><td>ROK = 0 (% of the time)</td>${cols.map(e => `<td>${f1(stat(e, 'unavail_pct'))} %</td>`).join('')}</tr></tbody></table></div>
       ${cols.some(e => e.overrun_note) ? `<p class="muted">Overrun counting: ${esc(cols.find(e => e.overrun_note).overrun_note)}.</p>` : ''}`;
   }
-  const chartsHtml = () => `<div class="mbcharts"><div class="card flat"><div class="row sp"><b>Round trip of the echo bit</b><span class="muted">ms, newest on the right · red line = RTT_MAX</span></div><canvas id="cRtt" height="170"></canvas></div>
-    <div class="card flat"><div class="row sp"><b>Jitter of the round trip</b><span class="muted">change from one trip to the next, ms</span></div><canvas id="cJit" height="120"></canvas></div>
-    <div class="card flat"><div class="row sp"><b>Gap between good messages</b><span class="muted">how bunched the radio delivers them (histogram, both ends)</span></div><canvas id="cHist" height="170"></canvas></div></div>`;
+  const chartsHtml = () => `<div class="mbcharts"><div class="card flat"><div class="row sp"><b>Round-trip time (RTT) of the echo</b><span class="muted">ms, last 200 round trips, newest on the right · red line = RTT_MAX</span></div><canvas id="cRtt" height="170"></canvas></div>
+    <div class="card flat"><div class="row sp"><b>Jitter (|ΔRTT|)</b><span class="muted">ms, change in RTT from one round trip to the next</span></div><canvas id="cJit" height="120"></canvas></div>
+    <div class="card flat"><div class="row sp"><b>Gap between good messages (inter-arrival time)</b><span class="muted">how bunched the radio delivers them (histogram, both ends)</span></div><canvas id="cHist" height="170"></canvas></div></div>`;
   function line(cv, xs, ys, color, ref) {
     const W = cv.clientWidth || 600, H = +cv.getAttribute('height'), dpr = Math.min(2, window.devicePixelRatio || 1); cv.width = W * dpr; cv.height = H * dpr;
     const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H); g.font = '11px system-ui'; g.fillStyle = css('--muted'); g.strokeStyle = css('--line');
@@ -274,13 +275,13 @@ export function mountMB(root, opts = {}) {
       ${num('cbad_pu_pct', nm('cbad_pu_pct') + ' (%)', 'CBAD asserts when ROK=0 for more than this share of the window.')}
       ${num('cbad_window_s', nm('cbad_window_s') + ' (s)', 'The rolling window for CBAD.')}
       ${num('k_timing', nm('k_timing'), 'A message later than K × the nominal message time is rejected (timing).')}
-      ${num('rtt_max_ms', nm('rtt_max_ms') + ' (ms)', 'The echo alarm fires when a round trip takes longer than this.')}</div>
+      ${num('rtt_max_ms', nm('rtt_max_ms') + ' (ms)', 'The echo alarm fires when the round-trip time (RTT) is longer than this.')}</div>
       <h3>Each received bit</h3><p class="muted">PU = good messages in a row before RMBn goes 0→1; DO = before it goes 1→0; Default = where it sits while ROK=0.</p>
       <div class="scroll"><table class="mbtbl mbbits"><thead><tr><th></th>${[1, 2, 3, 4, 5, 6, 7, 8].map(i => `<th>${i}</th>`).join('')}</tr></thead><tbody>
         ${[['rmb_pu', 'PU'], ['rmb_do', 'DO'], ['rmb_default', 'Default']].map(([k, l]) => `<tr><td>${l}</td>${[0, 1, 2, 3, 4, 5, 6, 7].map(i => `<td>${bit(k, i)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
       <div class="row" style="margin:10px 0"><button class="btn primary" data-save-settings="local" data-testid="mb-save-settings">Apply to ${esc(e.label || e.name)}</button></div>
       <h3>Impairment injector <small class="muted">between the codec and the link; works on serial and IP; separate from the Linux bad-link simulator</small></h3><div class="grid g3">
-        ${imp('latency_ms', 'Fixed latency (ms)', 'Every message is held this long.')}${imp('jitter_ms', '± jitter (ms)', 'Random extra delay, never reordering.')}${imp('drop_pct', 'Random drop (%)', 'Share of messages thrown away.')}
+        ${imp('latency_ms', 'Fixed latency (ms)', 'Every message is held this long, in each direction it is applied to (both directions add twice this to the RTT).')}${imp('jitter_ms', '± jitter (ms)', 'Random extra delay, never reordering.')}${imp('drop_pct', 'Random drop (%)', 'Share of messages thrown away.')}
         ${imp('burst_len_ms', 'Burst outage length (ms)', 'Everything is dropped for this long ...')}${imp('burst_every_s', '... every (s)', 'How often the burst repeats (0 = off).')}${imp('bit_error_pct', 'Bit errors (%)', 'Share of messages with one flipped bit.')}</div>
       <div class="row" style="margin-top:10px"><select id="mbImpScope"><option value="both">both directions</option><option value="local">${esc(e.label || e.name)} sending only</option>${d.remote ? `<option value="remote">${esc(d.remote.label || d.remote.name)} sending only</option>` : ''}</select>
         <button class="btn" data-save-settings="imp" data-testid="mb-apply-impair">Apply impairment</button><button class="btn" data-save-settings="imp0">Clear all</button></div></div>`;
@@ -304,8 +305,8 @@ export function mountMB(root, opts = {}) {
     <ul><li><b>Messages</b> are sent nonstop, back to back, in both directions. Each carries all 8 bits three times, plus an ID.</li>
     <li><b>ROK</b> (receive OK) is 1 while good messages keep arriving. A bad, late or missing message drops it to 0 at once, and the received bits fall back to their defaults. It comes back after a few good messages in a row (the “N” setting, our assumption).</li>
     <li><b>RBAD</b> asserts when ROK has been 0 for a while (RBAD_PU). <b>CBAD</b> asserts when ROK was 0 too much of a rolling window (CBAD_PU). <b>LBOK</b> is the loopback test passing.</li>
-    <li><b>Echo bit</b> (default TMB8): one end copies it back, the other flips it each time it returns. The time per flip is the round trip; one way ≈ half. This catches a steady delay that ROK alone cannot see.</li>
-    <li><b>Trip frame format</b> (the DER transfer-trip test): each message is a 19-byte frame with a frame number, a send time, the echo of the last frame heard and a CRC. Every frame gives a round trip with no clock sync, lost frames are counted exactly from the numbers, damaged ones by their CRC, and TMB8 is free. One-way needs GPS time (not built in): until then one-way = round trip / 2.</li></ul>
+    <li><b>Echo bit</b> (default TMB8): one end copies it back, the other flips it each time it returns. The time per flip is the round-trip time (RTT); the one-way delay is estimated as half of it (RTT/2). This catches a steady delay that ROK alone cannot see.</li>
+    <li><b>Trip frame format</b> (the DER transfer-trip test): each message is a 19-byte frame with a frame number, a send time, the echo of the last frame heard and a CRC. Every frame gives a round trip with no clock sync, lost frames are counted exactly from the numbers, damaged ones by their CRC, and TMB8 is free. A true one-way delay needs GPS time (not built in): until then the one-way delay is estimated as RTT/2.</li></ul>
     <p>The question it answers: <b>does Mirrored Bits survive this link?</b> Break the link, add delay, jitter, drops or bit errors with the chips, and watch what a real unit pair would do.</p>
     <p class="muted">The test settings offer two message formats: <b>Timed (recommended)</b>, the default, and <b>Real Mirrored Bits load</b> (SimCodec). Both are our own formats for emulator-to-emulator tests. It is <b>not</b> the SEL wire format: it will not talk to a real SEL relay. The real layout can be added later as another codec without changing anything else.</p></div>`;
 

@@ -3,7 +3,7 @@
 Plain words, joined with and / or / not and brackets:
   host 10.0.0.5 · src 10.0.0.5 · dst 10.0.0.5 · port 20000 · src port 502 · mac aa:bb:… · vlan 100
   tcp udp icmp arp dnp3 modbus goose rgoose snmp iec104 ptp · errors · retrans · crc · response
-  len > 100 · delta > 500 (ms since the previous packet of the conversation) · resp > 100 (ms from request to response)
+  len > 100 (frame length in bytes) · delta > 500 (ms since the previous packet of the same conversation) · resp > 100 (ms from a request to its response, as seen at the tap)
   channel Master · "any words" (looks in the info column) · Wireshark forms ip.addr == 10.0.0.5, tcp.port == 502 also work.
 """
 from __future__ import annotations

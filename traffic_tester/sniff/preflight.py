@@ -143,7 +143,7 @@ def preflight(profile: Optional[dict], client_ip: Optional[str] = None) -> dict:
         if not pp:
             add("bad", "Network port not found", "Pick the port that is connected to the switch's mirror port.")
         else:
-            add("ok", "Mirror port", f"Capturing on {iface}" + (f" ({pp['speed_mbps']} Mb/s link)" if pp["speed_mbps"] else "") + ".")
+            add("ok", "Mirror port", f"Capturing on {iface}" + (f" ({pp['speed_mbps']} Mbit/s link)" if pp["speed_mbps"] else "") + ".")
             if not pp["carrier"]:
                 add("warn", f"{iface} has no cable", "No link yet: connect it to the switch's mirror port.")
             if pp["ip"] and iface == res["client_port"]:

@@ -259,4 +259,4 @@ def combine(spec: dict, runs: List[dict]) -> dict:
     note = ("All busy windows and a weekend are covered." if not missing else "Not covered yet: " + ", ".join(missing) + ".")
     return {"id": spec["id"], "name": spec["name"], "schedule_text": spec["text"], "status": spec.get("status"), "totals": totals, "rows": rows,
             "by_tag": [{"tag": k, **v} for k, v in sorted(tags.items())], "by_start_hour": [{"hour": k, **v} for k, v in sorted(hod.items())], "coverage": cov, "coverage_note": note,
-            "errors": spec.get("errors") or [], "basis": "Percentiles are the worst value of any single run (separate runs cannot be merged exactly)."}
+            "errors": spec.get("errors") or [], "basis": "Delay figures are round-trip time (RTT) percentiles, except in the Real Mirrored Bits load format, where they are bit transfer time. Each figure is the worst value of any single run (separate runs cannot be merged exactly). Sent and lost are totals over the runs judged."}

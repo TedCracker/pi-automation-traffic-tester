@@ -11,8 +11,8 @@ const LINKS = [
   ['serial', 'A USB-serial adapter wired to the radio or relay, like a Mirrored Bits link.'],
   ['udp', "Messages over the radio's Ethernet port (UDP). The simplest place to start."],
   ['tcp', 'Keeps one TCP session open and also times the connection set-up and recovery.'],
-  ['goose_l2', 'IEC 61850 GOOSE frames straight on Ethernet, with VLAN priority.'],
-  ['goose_l3', 'Routed GOOSE (R-GOOSE) over UDP multicast.'],
+  ['goose_l2', 'IEC 61850 GOOSE frames straight on Ethernet, with VLAN priority. The far Pi returns each frame; the sender times the RTT.'],
+  ['goose_l3', 'Routed GOOSE (R-GOOSE) over UDP multicast. The far Pi returns each message; the sender times the RTT.'],
 ];
 const UNIT_S = { seconds: 1, minutes: 60, hours: 3600 };
 const FRAME_BYTES = { compact: 7, extended: 40 };
@@ -21,6 +21,40 @@ const clone = o => JSON.parse(JSON.stringify(o));
 const getPath = (o, path) => path.split('.').reduce((a, k) => a == null ? a : a[k], o);
 const setPath = (o, path, v) => { const k = path.split('.'); let t = o; k.slice(0, -1).forEach(x => t = (t[x] ??= {})); t[k.at(-1)] = v; };
 const fmt = n => Number.isInteger(n) ? n.toLocaleString() : String(+n.toFixed(2));
+
+// ---------------------------------------------------------------- what the pass limit is held against (ONE place: this form, the New test page, the summaries and the test list)
+// threshold_ms is one of four different things and every label must say which one (docs/dev/TERMS-STYLE.md):
+//   RTT (one clock) | one-way delay (synced clocks) | one-way estimated as RTT/2 | Mirrored Bits bit transfer time.
+const B_RTT = { id: 'rtt', qty: 'RTT', label: 'Pass limit: round-trip time, RTT (ms)', tip: 'Round-trip time (RTT): the sending Pi stamps each message, the far Pi sends it straight back, the sending Pi stops the clock. One clock, so no time sync is needed; it includes the far end\'s turn-around time.' };
+const B_OWD = { id: 'owd', qty: 'one-way delay', label: 'Pass limit: one-way delay (ms)', tip: 'One-way delay from the sending Pi to the receiving Pi, taken from timestamps (not the round trip). Needs both clocks synced (NTP / PTP / GPS); the figure is only as accurate as the clock offset.' };
+const B_EST = { id: 'half', qty: 'one-way delay (RTT/2, est.)', label: 'Pass limit: one-way delay, est. (RTT/2) (ms)', tip: 'Estimated one-way delay = half the measured round trip (RTT/2). It assumes a symmetric path and is not a measured one-way figure (that needs both clocks on GPS / PTP time).' };
+const B_BIT = { id: 'bit', qty: 'bit transfer time', label: 'Pass limit: bit transfer time (ms)', tip: 'Bit transfer time: how long a flipped test bit takes to show at the far Pi. Measured one way when both clocks are synced, otherwise estimated as half the round trip of the echo bit (RTT/2); the result says which.' };
+export function limitBasis(p) {
+  if (p.mode === 'mirrored') return p.mirrored.codec === 'sim' ? B_BIT : p.mirrored.limit_basis === 'round_trip' ? B_RTT : B_EST;
+  return p.direction === 'forward' || p.direction === 'reverse' ? B_OWD : B_RTT;
+}
+export const pctName = x => x === 100 ? 'max' : 'p' + x;
+// "p99 RTT ≤ 60 ms": the pass rule in one phrase.
+export const ruleText = p => `${pctName(p.rule.percentile)} ${limitBasis(p).qty} ≤ ${p.threshold_ms} ms`;
+export const limitTip = p => `${limitBasis(p).tip} The percentile chosen next to it is taken over the whole test and must be at or under this limit.`;
+export const PCT_TIP = 'p99 = 99 % of the messages are at or under the limit (the slowest 1 % are excluded). p50 = the median. max = the single slowest message. Taken over the whole test, on the figure named in the limit.';
+// loss: what a % is "of", per test type
+export function lossInfo(p) {
+  if (p.mode !== 'mirrored') return { label: 'Loss allowed (% of messages sent)', tip: `A message counts as lost when no echo comes back within the timeout (${p.timeout_ms} ms); a loss in either direction counts. Loss % = lost / messages sent in the main test. Messages sent after a quiet period are judged separately.` };
+  if (p.mirrored.codec === 'sim') return { label: 'Lost test-bit changes allowed (%)', tip: 'Share of the flipped test-bit changes that never showed up at the far Pi.' };
+  return { label: 'Frame loss allowed (% of frames)', tip: 'Share of the frames that never arrived as a good frame (lost, or damaged and thrown away), counted from the frame numbers.' };
+}
+export const TIPS = {
+  interval: 'Time between the start of one message and the next at the sending Pi: 20 ms = 50 messages per second. Each message is answered with an echo that is timed.',
+  timeout: 'How long the sending Pi waits for the echo (the whole round trip) before it counts the message as lost. Must be larger than the pass limit. Default 1,000 ms.',
+  idle: 'The sender stays silent for each listed time, then sends one message and times its RTT against the pass limit; a lost message fails the test. Shows how slow the first message is after the link has been idle, for example a radio waking up.',
+  oneway: 'Also records the one-way delay in each direction (OWD, from timestamps) next to the RTT. Needs both clocks synced (NTP / PTP / GPS). The pass limit still applies to the RTT.',
+  load: 'Extra UDP traffic sent from the sending Pi to the far Pi (one direction only) in 1,200-byte datagrams while the test runs, to see whether the delay grows when the link is busy. Mbit/s counts UDP payload only: Ethernet, IP and UDP headers add about 3.5 % on top. UDP and TCP tests only.',
+  length: 'How long the steady message stream runs. Quiet-period checks add time on top of this.',
+  dscp: 'DSCP: the IP priority label (0-63) on the packets. 46 (EF) is the usual fast lane for protection traffic.',
+  vlanprio: 'VLAN priority (PCP, 0-7): tells switches which Ethernet frames go first. GOOSE normally uses 4.',
+  maxdown: 'Pass limit for channel availability: ROK (receive OK) may be 0 for at most this share of the whole test time. Availability = 100 % minus this. Default 0.1 %.',
+};
 
 let limits = null, netem = {}, ports = [];
 export async function loadCustomLimits() {
@@ -87,7 +121,7 @@ function caps(p) {
     goose: g.ok ? '' : (g.reason || 'This install has no raw-socket permission for GOOSE.'),
     netem: n.ok ? '' : (n.reason || 'Not allowed on this install.'),
     load: p.transport === 'udp' || p.transport === 'tcp' ? '' : 'Background load is sent over IP, so it needs an Ethernet (UDP or TCP) link.',
-    oneWayNote: ck.synced ? '' : "This Pi's clock is not synced, so each-direction timing may not be available (the test then measures round trip only).",
+    oneWayNote: ck.synced ? '' : "This Pi's clock is not synced, so one-way delay may not be available (the test then measures RTT only).",
   };
 }
 
@@ -126,7 +160,7 @@ export function validate(c, profiles) {
   }
   if (!inRange('threshold_ms', p.threshold_ms)) e.threshold_ms = rangeMsg('threshold_ms', 'ms');
   if (!inRange('timeout_ms', p.timeout_ms)) e.timeout_ms = rangeMsg('timeout_ms', 'ms');
-  else if (!e.threshold_ms && p.timeout_ms <= p.threshold_ms) e.timeout_ms = `Must be larger than the delay limit (${p.threshold_ms} ms).`;
+  else if (!e.threshold_ms && p.timeout_ms <= p.threshold_ms) e.timeout_ms = `Must be larger than the pass limit (${p.threshold_ms} ms ${limitBasis(p).qty}).`;
   if (mb) {
     const m = p.mirrored;
     if (!inRange('mirrored.trip_every_s', m.trip_every_s)) e['mirrored.trip_every_s'] = rangeMsg('mirrored.trip_every_s', 's');
@@ -137,8 +171,8 @@ export function validate(c, profiles) {
   if (!inRange('rule.max_loss_pct', p.rule.max_loss_pct)) e['rule.max_loss_pct'] = rangeMsg('rule.max_loss_pct', '%');
   if (!mb && (!inRange('idle_repeats', p.idle_repeats) || !Number.isInteger(Number(p.idle_repeats)))) e.idle_repeats = rangeMsg('idle_repeats').replace('a number', 'a whole number');
   const g = limits.fields.idle_gaps_s;
-  if (mb) { /* no quiet-period checks: the link is never quiet */ } else if (p.idle_gaps_s.length > g.max_count) e['ui.gaps'] = `At most ${g.max_count} gaps.`;
-  else if (p.idle_gaps_s.some(x => !Number.isFinite(x) || x <= g.gt || x > g.le)) e['ui.gaps'] = `Numbers of seconds separated by commas, each above 0 and up to ${fmt(g.le)}. Example: 5, 30, 120.`;
+  if (mb) { /* no quiet-period checks: the link is never quiet */ } else if (p.idle_gaps_s.length > g.max_count) e['ui.gaps'] = `At most ${g.max_count} quiet periods.`;
+  else if (p.idle_gaps_s.some(x => !Number.isFinite(x) || x <= g.gt || x > g.le)) e['ui.gaps'] = `Seconds of silence, separated by commas, each above 0 and up to ${fmt(g.le)}. Example: 5, 30, 120.`;
   if (p.load_mbps !== 0 && !inRange('load_mbps', p.load_mbps)) e.load_mbps = rangeMsg('load_mbps', 'Mbit/s');
   const t = p.transport;
   const dr = directionReason(p, p.direction || 'round_trip', c.ui);
@@ -152,7 +186,7 @@ export function validate(c, profiles) {
     const h = String(p.net.peer_host || '').trim();
     if (h && !(IPV4.test(h) ? h.split('.').every(x => +x <= 255) : HOST.test(h))) e['net.peer_host'] = 'Use an IP address like 192.168.1.50 (or leave it empty).';
     if (!inRange('net.port', p.net.port) || !Number.isInteger(Number(p.net.port))) e['net.port'] = `Enter a port from ${bound('net.port').ge} to ${fmt(bound('net.port').le)}.`;
-    if (!inRange('net.dscp', p.net.dscp) || !Number.isInteger(Number(p.net.dscp))) e['net.dscp'] = `Enter a whole number from ${bound('net.dscp').ge} to ${bound('net.dscp').le}.`;
+    if (!inRange('net.dscp', p.net.dscp) || !Number.isInteger(Number(p.net.dscp))) e['net.dscp'] = `DSCP (IP priority): enter a whole number from ${bound('net.dscp').ge} to ${bound('net.dscp').le}.`;
     if (t === 'tcp' && !inRange('net.keepalive_idle_s', p.net.keepalive_idle_s)) e['net.keepalive_idle_s'] = rangeMsg('net.keepalive_idle_s', 's');
   }
   if (t === 'goose_l2' || t === 'goose_l3') {
@@ -160,14 +194,14 @@ export function validate(c, profiles) {
     if (t === 'goose_l2') {
       if (!MAC.test(q.dest_mac || '')) e['goose.dest_mac'] = 'Looks like 01:0c:cd:01:00:01 (six pairs of hex digits).';
       if (!inRange('goose.vlan_id', q.vlan_id) || !Number.isInteger(Number(q.vlan_id))) e['goose.vlan_id'] = `Enter a whole number from ${bound('goose.vlan_id').ge} to ${fmt(bound('goose.vlan_id').le)}.`;
-      if (!inRange('goose.vlan_prio', q.vlan_prio) || !Number.isInteger(Number(q.vlan_prio))) e['goose.vlan_prio'] = `Enter a whole number from ${bound('goose.vlan_prio').ge} to ${bound('goose.vlan_prio').le}.`;
+      if (!inRange('goose.vlan_prio', q.vlan_prio) || !Number.isInteger(Number(q.vlan_prio))) e['goose.vlan_prio'] = `VLAN priority (PCP): enter a whole number from ${bound('goose.vlan_prio').ge} to ${bound('goose.vlan_prio').le}.`;
     } else {
       const mc = v => IPV4.test(v) && +v.split('.')[0] >= 224 && +v.split('.')[0] <= 239 && v.split('.').every(x => +x <= 255);
-      if (!mc(q.group_a || '')) e['goose.group_a'] = 'A multicast address from 224.0.0.0 to 239.255.255.255.';
-      if (!mc(q.group_b || '')) e['goose.group_b'] = 'A multicast address from 224.0.0.0 to 239.255.255.255.';
-      for (const [k, w] of [['udp_port', 'port'], ['ttl', 'TTL'], ['dscp', 'priority']]) if (!inRange('goose.' + k, q[k]) || !Number.isInteger(Number(q[k]))) e['goose.' + k] = rangeMsg('goose.' + k).replace('a number', 'a whole number');
+      if (!mc(q.group_a || '')) e['goose.group_a'] = 'Multicast group From → To: an address from 224.0.0.0 to 239.255.255.255.';
+      if (!mc(q.group_b || '')) e['goose.group_b'] = 'Multicast group To → From: an address from 224.0.0.0 to 239.255.255.255.';
+      for (const [k, w] of [['udp_port', 'UDP port'], ['ttl', 'TTL (router hops)'], ['dscp', 'DSCP (IP priority)']]) if (!inRange('goose.' + k, q[k]) || !Number.isInteger(Number(q[k]))) e['goose.' + k] = `${w}: ` + rangeMsg('goose.' + k).replace('a number', 'a whole number');
       const u = String(q.unicast_peer || '').trim();
-      if (u && !(IPV4.test(u) ? u.split('.').every(x => +x <= 255) : HOST.test(u))) e['goose.unicast_peer'] = 'An IP address, or empty.';
+      if (u && !(IPV4.test(u) ? u.split('.').every(x => +x <= 255) : HOST.test(u))) e['goose.unicast_peer'] = 'An IP address or name, or empty.';
     }
   }
   return e;
@@ -180,23 +214,23 @@ export function summary(c) {
   if (!ok) return 'Fill in the highlighted fields to see what this test will do.';
   const rate = 1000 / p.interval_ms, n = Math.round(p.duration_s * 1000 / p.interval_ms);
   const bytes = Math.round(rate * FRAME_BYTES[p.frame]);
-  const who = p.rule.percentile === 100 ? 'the slowest message' : `p${p.rule.percentile}`;
-  let s = `Sends ${fmt(+rate.toPrecision(3))} msgs/s for ${dur(p.duration_s)} = ${n.toLocaleString()} samples, ~${bytes.toLocaleString()} B/s each way; passes if ${who} ≤ ${p.threshold_ms} ms and loss ≤ ${p.rule.max_loss_pct} %.`;
-  if (p.idle_gaps_s.length && p.idle_gaps_s.every(Number.isFinite)) s += ` Then checks the first message after ${p.idle_gaps_s.map(g => dur(g)).join(', ')} of quiet (${p.idle_repeats}× each).`;
-  if (p.one_way) s += ' Each direction is timed separately.';
-  if (p.direction === 'forward' || p.direction === 'reverse') s += ' Timed one way, from the Pi that sends to the Pi that receives.';
-  else if (p.direction === 'both') s += ' Both Pis send to each other at the same time, each direction timed as a round trip.';
+  let s = `Sends ${fmt(+rate.toPrecision(3))} messages/s (one every ${fmt(+p.interval_ms.toPrecision(4))} ms) for ${dur(p.duration_s)} = ${n.toLocaleString()} messages, ~${bytes.toLocaleString()} B/s of message data each way (no headers); passes if ${ruleText(p)} and loss ≤ ${p.rule.max_loss_pct} % of messages sent.`;
+  if (p.idle_gaps_s.length && p.idle_gaps_s.every(Number.isFinite)) s += ` Then checks the RTT of the first message after ${p.idle_gaps_s.map(g => dur(g)).join(', ')} of quiet, i.e. silence (${p.idle_repeats}× each).`;
+  if (p.one_way && p.direction !== 'forward' && p.direction !== 'reverse') s += ' Each direction’s one-way delay is also recorded (needs synced clocks); the limit applies to the RTT.';
+  if (p.direction === 'forward' || p.direction === 'reverse') s += ' Timed one way: the limit applies to the one-way delay from the Pi that sends to the Pi that receives (needs synced clocks).';
+  else if (p.direction === 'both') s += ' Both Pis send to each other at the same time, each direction judged on its own RTT.';
   if (p.impairment) s += ` Bad link simulated: ${p.impairment}.`;
-  if (p.load_mbps > 0 && (p.transport === 'udp' || p.transport === 'tcp')) s += ` With ${fmt(p.load_mbps)} Mbit/s of background traffic.`;
+  if (p.load_mbps > 0 && (p.transport === 'udp' || p.transport === 'tcp')) s += ` With ${fmt(p.load_mbps)} Mbit/s (UDP payload) of background traffic from the sending Pi to the far Pi.`;
   return s;
 }
 
 function summaryMb(p) {
   const m = p.mirrored, baud = p.transport === 'serial' ? p.serial.baud : m.rate_baud;
   if (![baud, m.trip_every_s, p.duration_s, p.threshold_ms].every(Number.isFinite) || baud <= 0) return 'Fill in the highlighted fields to see what this test will do.';
-  const per = 4 * 10 / baud * 1000, who = p.rule.percentile === 100 ? 'the slowest bit change' : `${p.rule.percentile} % of bit changes`;
-  if (m.codec !== 'sim') return `Two Mirrored Bits emulators, one at each end, send numbered, time-stamped 19-byte frames back to back at ${fmt(baud)} baud and check every frame they receive. Each frame carries the echo of the last one heard, so the round trip of every frame is measured and lost, out-of-order and corrupted frames are counted separately. Every ${m.trip_every_s} s a test bit is flipped, for ${dur(p.duration_s)}. Passes if ${p.rule.percentile === 100 ? 'the slowest frame' : `${p.rule.percentile} % of frames`} cross within ${p.threshold_ms} ms (one way, estimated as half the round trip), ROK is 0 at most ${m.max_down_pct} % of the time and RBAD never asserts. Timed format: not SEL wire-compatible.`;
-  return `Two Mirrored Bits emulators, one at each end, send a full 4-character message back to back at ${fmt(baud)} baud (one every ${per.toFixed(2)} ms, ~${fmt(Math.round(1000 / per))} messages/s each way) and check every message they receive: ROK drops at once on any bad, late or missing message. An echo bit gives the round trip; every ${m.trip_every_s} s a test bit is flipped and timed to the other end, for ${dur(p.duration_s)}. Passes if ${who} cross within ${p.threshold_ms} ms, ROK is 0 at most ${m.max_down_pct} % of the time and RBAD never asserts. Real Mirrored Bits load (SimCodec): not SEL wire-compatible.`;
+  const per = 4 * 10 / baud * 1000;
+  const tail = `ROK is 0 at most ${m.max_down_pct} % of the test time (channel availability ≥ ${+(100 - m.max_down_pct).toFixed(3)} %) and RBAD never asserts`;
+  if (m.codec !== 'sim') return `Two Mirrored Bits emulators, one at each end, send numbered, time-stamped 19-byte frames back to back at ${fmt(baud)} baud and check every frame they receive. Each frame carries the echo of the last one heard, so the RTT of every frame is measured and lost, out-of-order and corrupted frames are counted separately. Every ${m.trip_every_s} s a test bit is flipped, for ${dur(p.duration_s)}. Passes if ${ruleText(p)} (${limitBasis(p).id === 'half' ? 'one way, estimated as half the round trip of each frame, not a measured one-way delay' : 'the full round trip of each frame'}), frame loss ≤ ${p.rule.max_loss_pct} % of frames, ${tail}. Timed format: not SEL wire-compatible.`;
+  return `Two Mirrored Bits emulators, one at each end, send a full 4-character message back to back at ${fmt(baud)} baud (one every ${per.toFixed(2)} ms, ~${fmt(Math.round(1000 / per))} messages/s each way) and check every message they receive: ROK drops at once on any bad, late or missing message. An echo bit gives the RTT; every ${m.trip_every_s} s a test bit is flipped and timed to the other end, for ${dur(p.duration_s)}. Passes if ${ruleText(p)} (one way when both clocks are synced, otherwise RTT/2 of the echo bit), lost test-bit changes ≤ ${p.rule.max_loss_pct} %, ${tail}. Real Mirrored Bits load (SimCodec): not SEL wire-compatible.`;
 }
 
 // ---------------------------------------------------------------- form markup
@@ -222,21 +256,21 @@ export function codecChoice(c) {
   const cur = c.p.mirrored.codec === 'sim' ? 'sim' : 'trip';
   return `<div data-testid="setup-message-format" style="grid-column:1/-1;margin:12px 0 4px"><h3 style="margin:0 0 8px">Message format</h3>
     <div class="opts" role="radiogroup" aria-label="Message format" data-testid="mb-codec-choice">
-      ${opt('mirrored.codec', 'trip', cur === 'trip', 'Timed (recommended)', 'Numbered, time-stamped messages: best latency numbers; tells lost, out-of-order and corrupted apart.')}
-      ${opt('mirrored.codec', 'sim', cur === 'sim', 'Real Mirrored Bits load', 'Nonstop like a relay channel: shows whether the channel stays up (ROK / RBAD / CBAD).')}</div>
-    <small class="muted">Both are our own formats for Pi-to-Pi tests, not SEL wire-compatible. Timed judges the time limit on half the round trip (an estimate of the one-way time: a true one-way time needs GPS time).</small></div>`;
+      ${opt('mirrored.codec', 'trip', cur === 'trip', 'Timed (recommended)', 'Numbered, time-stamped messages: the RTT of every frame; tells lost, out-of-order and corrupted apart.')}
+      ${opt('mirrored.codec', 'sim', cur === 'sim', 'Real Mirrored Bits load', 'Nonstop like a relay channel: shows whether the channel stays up (ROK / RBAD / CBAD) and times a flipped test bit (bit transfer time).')}</div>
+    <small class="muted">Both are our own formats for Pi-to-Pi tests, not SEL wire-compatible. ${c.p.mirrored.codec === 'sim' ? 'Real Mirrored Bits load: the limit applies to the bit transfer time (one way when both clocks are synced, otherwise RTT/2 of the echo bit).' : c.p.mirrored.limit_basis === 'round_trip' ? 'Timed: the limit applies to the full round trip (RTT) of each frame.' : 'Timed: the limit applies to half the RTT of each frame, an estimate of the one-way delay (a measured one-way delay needs both clocks on GPS time).'}</small></div>`;
 }
 
 function mirroredCard(c) {
   const p = c.p, m = p.mirrored;
   return `<div class="card"><h2>4 · How long, and which signal is timed?</h2><div class="grid g3">
-      <label class="f">${lbl('Test length')}<div class="fieldrow"><input data-k="ui.len" data-t="num" type="number" step="any" inputmode="decimal" value="${Number.isFinite(c.ui.len) ? c.ui.len : ''}">
+      <label class="f">${lbl('Test length', TIPS.length)}<div class="fieldrow"><input data-k="ui.len" data-t="num" type="number" step="any" inputmode="decimal" value="${Number.isFinite(c.ui.len) ? c.ui.len : ''}">
         <select data-k="ui.lenUnit" data-t="str">${['seconds', 'minutes', 'hours'].map(u => `<option value="${u}" ${c.ui.lenUnit === u ? 'selected' : ''}>${u}</option>`).join('')}</select></div>${errEl('ui.len')}</label>
-      ${field(c, 'mirrored.trip_every_s', 'Flip the test bit every (seconds)', { t: 'The starting Pi flips the test bit (TMB1) this often; the time until it shows at the other Pi is the bit transfer time.' })}
-      ${p.transport === 'serial' ? '' : field(c, 'mirrored.rate_baud', 'Message speed (baud)', { hint: 'Over IP the same message pace as a serial channel of this speed: 9600, 19200 or 38400.' })}</div>
+      ${field(c, 'mirrored.trip_every_s', 'Flip the test bit every (seconds)', { t: 'The starting Pi flips the test bit (TMB1) this often; the time until it shows at the far Pi is the bit transfer time (one way when both clocks are synced, otherwise RTT/2 of the echo bit).' })}
+      ${p.transport === 'serial' ? '' : field(c, 'mirrored.rate_baud', 'Message speed (baud equivalent)', { hint: 'Over IP, messages are paced like a serial channel of this speed: 9600, 19200 or 38400.' })}</div>
     ${codecChoice(c)}
     ${mbFieldsHtml(p, (path, type) => ` data-k="${path}" data-t="${type}"`, p.transport === 'serial')}
-    ${p.transport === 'serial' ? '<p class="muted" style="margin:10px 0 0">The serial speed above sets the message pace: at 38400 baud (the default here) one 4-character message takes 1.04 ms, at 19200 baud 2.08 ms; the line is never idle.</p>' : ''}</div>`;
+    ${p.transport === 'serial' ? '<p class="muted" style="margin:10px 0 0">The serial speed above sets the message pace: at 38400 baud (the default here) one 4-character message takes 1.04 ms, at 19200 baud 2.08 ms; at full rate the line is never idle.</p>' : ''}</div>`;
 }
 
 function linkFields(c) {
@@ -255,14 +289,14 @@ function linkFields(c) {
   }
   if (t === 'udp' || t === 'tcp') {
     return `<div class="grid g3">
-      ${field(c, 'net.port', 'Port', { hint: `Same number on the Pi that answers. Allowed ${bound('net.port').ge}–${bound('net.port').le}.` })}
-      ${field(c, 'net.dscp', 'Priority (DSCP 0-63)', { t: 'dscp' })}</div>
-      ${t === 'tcp' ? `<details style="margin-top:10px"><summary>More TCP settings</summary><div class="grid g3" style="margin-top:10px">${check(c, 'net.keepalive', 'Keep the session alive (TCP keepalive)')}${field(c, 'net.keepalive_idle_s', 'Keepalive after quiet (seconds)')}</div></details>` : ''}`;
+      ${field(c, 'net.port', p.transport === 'tcp' ? 'TCP port' : 'UDP port', { hint: `Same number on the Pi that answers. Allowed ${bound('net.port').ge}–${bound('net.port').le}.` })}
+      ${field(c, 'net.dscp', 'IP priority (DSCP 0-63)', { t: TIPS.dscp })}</div>
+      ${t === 'tcp' ? `<details style="margin-top:10px"><summary>More TCP settings</summary><div class="grid g3" style="margin-top:10px">${check(c, 'net.keepalive', 'Keep the session alive (TCP keepalive)')}${field(c, 'net.keepalive_idle_s', 'Keepalive after (seconds of silence)')}</div></details>` : ''}`;
   }
   const ifs = (S.status.interfaces || []).map(i => `<option value="${esc(i.name)}" ${p.goose.interface === i.name ? 'selected' : ''}>${esc(i.name)}${i.wired ? '' : ' (wireless/virtual)'} ${i.mac ? '· ' + i.mac : ''}</option>`).join('');
   const iface = `<label class="f">${lbl('Network port (interface)', 'goose')}<select data-k="goose.interface" data-t="str"><option value="auto">Auto (first wired port)</option>${ifs}</select></label>`;
-  if (t === 'goose_l2') return `<div class="grid g3">${iface}${field(c, 'goose.dest_mac', 'Destination MAC (multicast)', { type: 'str' })}${field(c, 'goose.vlan_id', 'VLAN ID (0 = priority only)', { t: 'vlan' })}${field(c, 'goose.vlan_prio', 'Priority (0-7)', { t: 'vlan' })}${check(c, 'goose.vlan', 'VLAN tag (802.1Q)', 'vlan')}</div>`;
-  return `<div class="grid g3">${iface}${field(c, 'goose.group_a', 'Group A→B', { type: 'str' })}${field(c, 'goose.group_b', 'Group B→A', { type: 'str' })}${field(c, 'goose.udp_port', 'UDP port')}${field(c, 'goose.ttl', 'TTL')}${field(c, 'goose.dscp', 'Priority (DSCP 0-63)', { t: 'dscp' })}
+  if (t === 'goose_l2') return `<div class="grid g3">${iface}${field(c, 'goose.dest_mac', 'Destination MAC (multicast)', { type: 'str' })}${field(c, 'goose.vlan_id', 'VLAN ID (0 = priority tag only)', { t: 'vlan' })}${field(c, 'goose.vlan_prio', 'VLAN priority (PCP 0-7)', { t: TIPS.vlanprio })}${check(c, 'goose.vlan', 'VLAN tag (802.1Q)', 'vlan')}</div>`;
+  return `<div class="grid g3">${iface}${field(c, 'goose.group_a', 'Multicast group, From → To', { type: 'str' })}${field(c, 'goose.group_b', 'Multicast group, To → From', { type: 'str' })}${field(c, 'goose.udp_port', 'UDP port')}${field(c, 'goose.ttl', 'TTL (router hops)')}${field(c, 'goose.dscp', 'IP priority (DSCP 0-63)', { t: TIPS.dscp })}
     ${field(c, 'goose.unicast_peer', 'Unicast fallback address (optional)', { type: 'str', t: 'Only if the carrier path drops multicast. Non-standard.' })}</div>`;
 }
 
@@ -292,32 +326,32 @@ export function formHtml(c) {
     <div class="card" data-testid="custom-endpoints-card"><h2>3 · Who sends, and who answers?</h2>
       <p class="muted" style="margin:0 0 10px">Pick the Pis for this test. The ports each Pi uses are chosen when you run it (Setup → Connect &amp; check).</p>
       <div id="cEpBox" data-testid="custom-endpoints"></div>${errEl('net.peer_host')}${errEl('direction')}
-      ${p.direction === 'round_trip' && p.mode !== 'mirrored' ? `<div style="margin-top:12px">${check(c, 'one_way', 'Also time each direction (needs both clocks synced)', 'oneway')}</div>` : ''}
+      ${p.direction === 'round_trip' && p.mode !== 'mirrored' ? `<div style="margin-top:12px">${check(c, 'one_way', 'Also measure one-way delay each way (needs both clocks synced)', TIPS.oneway)}</div>` : ''}
       ${p.one_way && cp.oneWayNote && p.mode !== 'mirrored' ? `<div class="check warn" style="margin-top:10px"><div class="ic">!</div><div><b>Heads up</b><small>${esc(cp.oneWayNote)}</small></div></div>` : ''}</div>
 
     ${p.mode === 'mirrored' ? mirroredCard(c) : `<div class="card"><h2>4 · What should it send?</h2><div class="grid g2">
-      <label class="f">${lbl('Send rate', 'interval')}<div class="fieldrow"><input data-k="ui.rate" data-t="num" type="number" step="any" inputmode="decimal" value="${Number.isFinite(c.ui.rate) ? c.ui.rate : ''}">
+      <label class="f">${lbl('Send interval', TIPS.interval)}<div class="fieldrow"><input data-k="ui.rate" data-t="num" type="number" step="any" inputmode="decimal" value="${Number.isFinite(c.ui.rate) ? c.ui.rate : ''}">
         <select data-k="ui.rateUnit" data-t="str"><option value="ms" ${c.ui.rateUnit === 'ms' ? 'selected' : ''}>ms between messages</option><option value="hz" ${c.ui.rateUnit === 'hz' ? 'selected' : ''}>messages per second</option></select></div>${errEl('ui.rate')}</label>
-      <label class="f">${lbl('Test length')}<div class="fieldrow"><input data-k="ui.len" data-t="num" type="number" step="any" inputmode="decimal" value="${Number.isFinite(c.ui.len) ? c.ui.len : ''}">
+      <label class="f">${lbl('Test length', TIPS.length)}<div class="fieldrow"><input data-k="ui.len" data-t="num" type="number" step="any" inputmode="decimal" value="${Number.isFinite(c.ui.len) ? c.ui.len : ''}">
         <select data-k="ui.lenUnit" data-t="str">${['seconds', 'minutes', 'hours', 'messages'].map(u => `<option value="${u}" ${c.ui.lenUnit === u ? 'selected' : ''}>${u}</option>`).join('')}</select></div>${errEl('ui.len')}</label>
-      ${select(c, 'frame', 'Message size', [['compact', 'Compact, 7 bytes (Mirrored-Bits-like)'], ['extended', 'Extended, 40 bytes (with timestamps)']], { disabled: fixedFrame, note: fixedFrame ? 'This test needs the extended message (it carries the timestamps), so it is fixed.' : '' })}</div>
+      ${select(c, 'frame', 'Message size (data bytes)', [['compact', 'Compact: 7 bytes of data (Mirrored-Bits-like)'], ['extended', 'Extended: 40 bytes of data (with timestamps)']], { disabled: fixedFrame, note: fixedFrame ? 'This test needs the extended message (it carries the timestamps), so it is fixed.' : '' })}</div>
 </div>`}
 
     <div class="card"><h2>5 · When does it pass?</h2><div class="grid g3">
-      ${field(c, 'threshold_ms', 'Delay limit (ms)', { t: 'threshold' })}
-      ${select(c, 'rule.percentile', 'Pass rule: percentile', [[50, 'Typical (p50)'], [95, 'p95'], [99, 'p99 (recommended)'], [99.9, 'p99.9 (long runs)'], [100, 'Slowest (max)']], { t: 'rule', type: 'num' })}
-      ${field(c, 'rule.max_loss_pct', p.mode === 'mirrored' ? 'Allowed trips lost (%)' : 'Allowed loss (%)', { t: 'loss' })}
-      ${p.mode === 'mirrored' ? field(c, 'mirrored.max_down_pct', 'Channel may be failed (% of the time)', { t: 'Pass limit for the share of time the channel was declared failed. Default 0.1 %.' }) : ''}</div></div>
+      ${field(c, 'threshold_ms', limitBasis(p).label, { t: limitTip(p) })}
+      ${select(c, 'rule.percentile', 'Percentile held to the limit', [[50, 'p50 (median)'], [95, 'p95'], [99, 'p99 (recommended)'], [99.9, 'p99.9 (long runs)'], [100, 'max (slowest message)']], { t: PCT_TIP, type: 'num' })}
+      ${field(c, 'rule.max_loss_pct', lossInfo(p).label, { t: lossInfo(p).tip })}
+      ${p.mode === 'mirrored' ? field(c, 'mirrored.max_down_pct', 'ROK may be 0 (% of test time)', { t: TIPS.maxdown }) : ''}</div></div>
 
     <div class="card"><h2>6 · Make it harder <span class="tag">optional</span></h2><div class="grid g2">
       ${select(c, 'impairment', 'Simulate a bad link', imps, { t: 'netem', type: 'nul', disabled: !!cp.netem, note: cp.netem ? 'Not available here: ' + cp.netem : '' })}
-      <label class="f">${lbl('Background load (Mbit/s, IP only)', 'load')}<input data-k="load_mbps" data-t="num" type="number" step="any" inputmode="decimal" value="${Number.isFinite(p.load_mbps) ? p.load_mbps : ''}" ${cp.load ? 'disabled' : ''}>${cp.load ? `<small class="why">Not available here: ${esc(cp.load)}</small>` : ''}${errEl('load_mbps')}</label></div></div>
+      <label class="f">${lbl('Background load (Mbit/s UDP payload, IP only)', TIPS.load)}<input data-k="load_mbps" data-t="num" type="number" step="any" inputmode="decimal" value="${Number.isFinite(p.load_mbps) ? p.load_mbps : ''}" ${cp.load ? 'disabled' : ''}>${cp.load ? `<small class="why">Not available here: ${esc(cp.load)}</small>` : ''}${errEl('load_mbps')}</label></div></div>
 
     <details class="card" id="cMore"><summary>More options</summary><div class="grid g3" style="margin-top:12px">
-      ${field(c, 'timeout_ms', 'Give up after (ms)', { t: 'timeout' })}
-      ${field(c, 'ui.gaps', 'Quiet gaps to test (seconds, comma-separated)', { type: 'str', t: 'idle', hint: 'Leave empty for none. Example: 5, 30, 120.' })}
-      ${field(c, 'idle_repeats', 'Repeats per gap')}
-      ${select(c, 'idle_mode', 'Quiet checks happen', [['after', 'After the main test'], ['interleaved', 'Mixed in (soak)']])}</div></details>
+      ${field(c, 'timeout_ms', p.mode === 'mirrored' ? 'Timeout (ms)' : 'Timeout: lost if no echo within (ms)', { t: TIPS.timeout, hint: p.mode === 'mirrored' ? 'Mirrored Bits counts losses from the frame numbers, not from this. It only has to stay above the pass limit.' : '' })}
+      ${field(c, 'ui.gaps', 'Quiet periods to test (seconds of silence, comma-separated)', { type: 'str', t: TIPS.idle, hint: p.mode === 'mirrored' ? 'Not used in Mirrored Bits mode: the channel is never quiet.' : 'Leave empty for none. Example: 5, 30, 120.' })}
+      ${field(c, 'idle_repeats', 'Repeats per quiet period')}
+      ${select(c, 'idle_mode', 'Quiet checks happen', [['after', 'After the main test'], ['interleaved', 'Mixed in during the test (soak)']])}</div></details>
     </div>
     <aside class="csum"><div class="card sumcard"><h2>What this test does</h2><p id="cSummary" aria-live="polite">${esc(summary(c))}</p></div></aside></div>
 

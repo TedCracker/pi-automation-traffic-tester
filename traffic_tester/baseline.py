@@ -19,17 +19,17 @@ NAME = "Ethernet + serial baseline"
 SETTLE_S = 1.5                    # between two parts: the far Pi releases its port and generator
 
 INFO = {
-    "what": "The performance of the two Pis and their cables by themselves: serial delay, small-message delay over Ethernet and the throughput the pair can carry cleanly. "
+    "what": "The performance of the two Pis and their cables by themselves: serial round-trip time (RTT), small-message RTT over Ethernet and the throughput the pair can carry cleanly. "
             "Run it BEFORE adding the Pis to the network under test, so a later result can be read as what the network added.",
     "how": "Three tests run one after another, about 3 minutes in all: (1) serial back-to-back, a message every 20 ms for 1 minute at 38400 baud; (2) a trip-like UDP stream, "
-           "a small message every 10 ms for 1 minute; (3) throughput in steps: a short flood finds the top rate, then the same traffic in rising steps. Each is a normal result in "
+           "a small message every 10 ms for 1 minute; (3) throughput in steps: a short flood finds the top rate in Mbit/s, then the same traffic in rising steps (offered load against received). Each is a normal result in "
            "Results. No Ethernet cable? Tick Serial only to run part 1 alone. Then press Save as baseline. Later, run the same set with the Pis on the two sides of the network: each result shows its change against the baseline.",
     "need": "Two Pis joined directly: an Ethernet cable between their Ethernet ports, with addresses in the same network (Setup, Network), and a null-modem serial cable "
             "between their USB-serial adapters (each Pi finds its own adapter). The other Pi must be in this Pi's list of Pis. Serial only needs no Ethernet cable "
             "(the Pis must still reach each other, for example over Wi-Fi, to set up the far end).",
-    "pass_means": "The limits are for the direct cables: serial round trip within 10 ms and UDP round trip within 10 ms for 99 out of 100 messages with none lost; throughput "
-                  "steps clean with no more than 0.1 % loss. A failure here points at a Pi, an adapter or a cable. Over the network under test, expect these limits to fail on "
-                  "delay: read the change against the baseline instead.",
+    "pass_means": "The limits are for the direct cables: p99 RTT within 10 ms on serial and on UDP, with no message lost; throughput "
+                  "steps clean with no more than 0.1 % packet loss. A failure here points at a Pi, an adapter or a cable. Over the network under test, expect these limits to fail on "
+                  "RTT: read the change against the baseline instead.",
     "typical": "A network engineer takes the pair out of the box, runs this on the bench or at the site with the Pis side by side, saves it, then installs them at the two ends.",
 }
 
@@ -94,7 +94,7 @@ class BaselineRunner:
             y = dict(x)
             r = self.store.get_run(x["run_id"]) if x["run_id"] and x["status"] != "running" else None
             if r:
-                y["numbers"] = " · ".join(f"{label} {CMP.fmt(v, unit)}" for key, label, unit, v, _ in CMP.headline(r)
+                y["numbers"] = " · ".join(f"{label.split(' (')[0]} {CMP.fmt(v, unit)}" for key, label, unit, v, _ in CMP.headline(r)
                                           if v is not None and key in ("p50", "p99", "loss", "rx_mbps"))
                 y["serial"] = (r.get("summary") or {}).get("serial_ports")
                 vs = CMP.vs_baseline(self.store, r)

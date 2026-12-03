@@ -1,5 +1,5 @@
 """1.12.3: the timed (trip-frame) codec is the default for Mirrored Bits tests; saved tests keep their format; the verdict of a timed test is judged on the
-round trip (one-way limit = half the round trip, labelled as an estimate); results and the PDF say which format was used."""
+round trip (one-way limit (RTT/2) = half the round trip, labelled as an estimate); results and the PDF say which format was used."""
 import json
 import os
 import sys
@@ -87,7 +87,7 @@ def _m(p99, p999=None, half=True, lost=0.0, max_=None):
 def test_timed_verdict_holds_the_one_way_limit_against_half_the_round_trip():
     assert E.verdict(_m(100.0), 60, 99, 0.1, 0.1)["pass"]                         # 100 ms round trip = 50 ms one way (estimate)
     v = E.verdict(_m(130.0), 60, 99, 0.1, 0.1)
-    assert not v["pass"] and "65" in v["reasons"][0] and "estimated as half the round trip" in v["reasons"][0] and "60" in v["reasons"][0]
+    assert not v["pass"] and "65" in v["reasons"][0] and "estimated (RTT/2)" in v["reasons"][0] and "60" in v["reasons"][0]
     assert not E.verdict(_m(100.0, half=False), 60, 99, 0.1, 0.1)["pass"]         # the older round-trip basis: the same 100 ms round trip fails a 60 ms limit
     assert not E.verdict(_m(100.0, lost=1.0), 60, 99, 0.1, 0.1)["pass"]           # lost frames still fail it
 
@@ -130,6 +130,6 @@ def test_pdf_report_says_which_format_was_used_and_labels_the_one_way_estimate()
     st = Store(tempfile.mkdtemp())
     timed, sim = _stored(st, "trip"), _stored(st, "sim")
     t = pdf_text(build_report(st, [timed]))
-    assert "Timed" in t and "One way \\(ESTIMATE" in t and "out of order" in t and "CRC errors" in t
+    assert "Timed" in t and "One-way delay, estimated \\(RTT/2\\)" in t and "out of order" in t and "CRC errors" in t
     u = pdf_text(build_report(st, [sim]))
-    assert "Real Mirrored Bits load" in u and "One way \\(ESTIMATE" not in u
+    assert "Real Mirrored Bits load" in u and "One-way delay, estimated \\(RTT/2\\)" not in u

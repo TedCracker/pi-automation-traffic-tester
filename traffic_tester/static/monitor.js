@@ -1,9 +1,9 @@
 import { $, esc, api, tip, ms, lamps } from './ui.js';
 import { markPlugin } from './results.js';
-import { S, onLive } from './state.js';
+import { S, onLive, legBasis, legPath } from './state.js';
 import { mountMB } from './mblive.js';
 
-let off = null, plot = null, raf = 0, bitCtx = null, mirrored = false, mbOff = null;
+let off = null, plot = null, raf = 0, bitCtx = null, mirrored = false, mbOff = null, chartBasis = '';
 
 export function renderMonitor(root, opts = {}) {
   mirrored = !!opts.mirrored;
@@ -17,7 +17,7 @@ export function renderMonitor(root, opts = {}) {
         <div class="wire" id="wire2"><span class="lane" data-l="request →"><i></i></span><span class="lane rev" data-l="← reply"><i class="rev"></i></span></div>
         <div class="node" id="nodeB"><b>Other end</b><small class="muted">answers</small></div></div>
       <div class="wire-label"><b style="color:var(--req)">Blue →</b> = request going out · <b style="color:var(--rep)">Purple ←</b> = reply coming back · turns amber if late, red if lost</div></div>
-    <div class="card"><div class="row sp"><h2>Delay of each message ${tip('rtt')}</h2><span class="muted">dashed red line = your limit</span></div><div id="chart" class="chart"></div></div>
+    <div class="card"><div class="row sp"><h2><span id="chartTitle">Round-trip time (RTT) of each message</span> <span id="chartTip">${tip('rtt')}</span></h2><span class="muted" id="chartLim">dashed red line = limit</span></div><div id="chart" class="chart"></div></div>
     <div class="card"><div class="row sp"><h2>Message bits ${tip('Each message carries 8 on/off bits (like Mirrored Bits). Top block: sent. Bottom block: coming back.')}</h2><span class="muted">newest on the right</span></div>
       <canvas id="bits" class="bits" width="1100" height="190"></canvas></div>`;
   buildChart();
@@ -35,17 +35,20 @@ async function restore() {   // page opened mid-run: pull the recent window from
 }
 
 const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+// What the chart's line is: RTT, or the one-way delay from the sender to the answering Pi (the live events carry whichever the test judges on).
+const words = () => { const up = legBasis(0) === 'up'; return { up, title: up ? 'One-way delay of each message' : 'Round-trip time (RTT) of each message', ax: up ? 'ms, one-way' : 'ms, RTT', ser: up ? 'One-way delay' : 'RTT' }; };
 function buildChart() {
   const el = $('#chart'); if (!el || !window.uPlot) return;
+  const wd = words(); chartBasis = wd.up ? 'up' : 'rtt';
   const w = Math.max(200, el.clientWidth);
   const axis = { stroke: css('--muted'), grid: { stroke: css('--line'), width: 1 }, ticks: { stroke: css('--line') } };
   plot = new uPlot({
     plugins: [markPlugin(() => S.live.marks)], width: w, height: 280, padding: [8, 8, 0, 0], cursor: { drag: { x: false, y: false } }, legend: { live: false },
     scales: { x: { time: false }, y: { range: (u, mn, mx) => [0, Math.max(S.live.thr * 1.6, (mx || 0) * 1.15)] } },
-    axes: [{ ...axis, label: 'seconds since start' }, { ...axis, label: 'ms', size: 56 }],
-    series: [{ label: 'Time' }, { label: 'Delay', stroke: css('--accent'), width: 1.6, points: { show: false }, spanGaps: false },
+    axes: [{ ...axis, label: 'seconds since start' }, { ...axis, label: wd.ax, size: 56 }],
+    series: [{ label: 'Time' }, { label: wd.ser, stroke: css('--accent'), width: 1.6, points: { show: false }, spanGaps: false },
       { label: 'Limit', stroke: css('--fail'), width: 2, dash: [8, 6], points: { show: false } },
-      { label: 'Lost', stroke: css('--fail'), width: 0, points: { show: true, size: 9, fill: css('--fail'), stroke: css('--fail') } }],
+      { label: 'Lost message', stroke: css('--fail'), width: 0, points: { show: true, size: 9, fill: css('--fail'), stroke: css('--fail') } }],
   }, [[], [], [], []], el);
   new ResizeObserver(() => { if (plot) plot.setSize({ width: Math.max(200, el.clientWidth), height: 280 }); }).observe(el);
 }
@@ -54,6 +57,10 @@ const schedule = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; 
 
 function draw() {
   const L = S.live; if (!$('#wire')) return;
+  const wd = words();
+  if (plot && chartBasis !== (wd.up ? 'up' : 'rtt')) { plot.destroy(); plot = null; buildChart(); }         // the run's legs arrived after the first draw: axis and title now name the right quantity
+  const tt = $('#chartTitle'); if (tt) { const p = wd.up ? legPath(0) : ''; const t = wd.title + (p ? ' ' + p : ''); if (tt.textContent !== t) { tt.textContent = t; $('#chartTip').innerHTML = tip(wd.up ? 'owd' : 'rtt'); } }
+  const lim = $('#chartLim'); if (lim) lim.textContent = `dashed red line = limit (${L.thr} ms ${wd.up ? 'one-way' : 'RTT'})`;
   if (plot) {
     const thr = L.xs.map(() => L.thr), lostY = L.lost.map(v => v ? L.thr * 1.5 : null);
     plot.setData([L.xs, L.rtt, thr, lostY]);
