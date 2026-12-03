@@ -23,7 +23,7 @@ _B = int(os.environ.get("TT_AIG_PORT_BASE", "18340"))          # another e2e scr
 PORTS = {"pi1": _B, "pi2": _B + 1, "pi3": _B + 2}
 SHOTS = os.environ.get("TT_AIG_SHOTS") or os.path.join(ROOT, "docs", "screenshots")
 os.makedirs(SHOTS, exist_ok=True)
-TA_SRC = "/mnt/c/Claude Projects/ai-sidebar-extension"
+TA_SRC = "/path/to/ai-sidebar-extension"
 BANNED = re.compile(r"\bPi [AB]\b|Responder|responder|(?<!Traffic )\bTester\b")           # the old fixed roles: nowhere on a screen or in the guide
 VENV = next((c for c in (os.environ.get("TT_VENV_PYTHON"), os.path.join(ROOT, "venv/bin/python"), os.path.expanduser("~/pi-traffic-tester/venv/bin/python")) if c and os.path.exists(c)), sys.executable)
 

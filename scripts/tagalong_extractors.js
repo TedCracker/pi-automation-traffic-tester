@@ -1,4 +1,4 @@
-// Tag Along's real page-reading code, COPIED VERBATIM (not edited) from /mnt/c/Claude Projects/ai-sidebar-extension (v2.59.1) so tests can run it in Chromium.
+// Tag Along's real page-reading code, COPIED VERBATIM (not edited) from /path/to/ai-sidebar-extension (v2.59.1) so tests can run it in Chromium.
 // scripts/e2e_aiguide.py compares these copies with the live source when it is present and reports drift.
 //   readPage()/Watch  -> chrome.scripting.executeScript(func: extractPageContent)            background.js:1133
 //   Interactive page text -> extractRichestText(limit)                                   sidepanel/panel.js:1930

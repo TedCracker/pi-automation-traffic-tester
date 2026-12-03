@@ -23,6 +23,12 @@ Start with the [README](../README.md) and the beginner [install guide](../INSTAL
 | [../INSTALL.md#common-problems](../INSTALL.md#common-problems) | Install and first-run problems |
 | [INSTALL-PI.md](INSTALL-PI.md) | Power, FTDI latency, serial ports, rescue commands |
 
+## Developing
+| Document | What it covers |
+|---|---|
+| [../AGENTS.md](../AGENTS.md) | Start here: code map, run and test without a Pi, rules |
+| [developer/](developer/) | Architecture, no-hardware lab, testing, decisions, open items |
+
 ## Design and spec
 | Document | What it covers |
 |---|---|

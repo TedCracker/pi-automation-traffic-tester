@@ -188,7 +188,7 @@ def test_display_filter_words_and_logic():
     assert n("port 20000 and not dnp3") == [3] and n("snmp") == [8] and n("udp and not snmp") == [7] and n("retrans") == [5] and n("response") == [2, 6]
     assert n("resp > 500") == [6] and n("delta >= 800") == [4, 5, 6]
     assert n("len > 100") == [r["n"] for r in rows if r["len"] > 100] and n("dst port 161") == [8] and n("ip.addr == 10.0.0.60") == [7] and n("tcp.port == 20000") == [1, 2, 3, 4, 5, 6]
-    assert n("192.0.2.5 and (retrans or response)") == [2, 5, 6] and n('"sysDescr"') == [8] and n("host 10.10.10. ") == [1, 2, 3, 4, 5, 6] and n("host 192.0.2.0/24") == [1, 2, 3, 4, 5, 6]
+    assert n("192.0.2.5 and (retrans or response)") == [2, 5, 6] and n('"sysDescr"') == [8] and n("host 192.0.2. ") == [1, 2, 3, 4, 5, 6] and n("host 192.0.2.0/24") == [1, 2, 3, 4, 5, 6]
     assert n("not (tcp or udp)") == []
 
 

@@ -1,7 +1,7 @@
 # AI guide — how an unmodified Tag Along (or any AI sidebar) understands and operates the Pi Automation Traffic Tester
 
 Decision (Alex, 2026-11-09): **no changes to Tag Along**. Everything lives in the Pi app; Tag Along is used exactly as it is today
-(Tag Along 2.59.1, source read-only at `/mnt/c/Claude Projects/ai-sidebar-extension`).
+(Tag Along 2.59.1, source read-only at `/path/to/ai-sidebar-extension`).
 
 ## How to use it (two sentences each)
 

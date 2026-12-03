@@ -1,6 +1,6 @@
 # SEL MIRRORED BITS® — how real relays behave, and how our emulator compares
 
-Research 2026-12-02 for Alex ("Are the mirrored bits testers we have realistic? Is that how SEL relays behave").
+Research 2026-12-02: are the Mirrored Bits testers realistic, and is that how SEL relays behave?
 Facts are taken only from SEL's own documents plus one radio-vendor note and the patent. Each fact cites document and page.
 **[F]** = stated in the source. **[I]** = my inference from stated facts (labelled, never used as a fact). **Unknown** = not found in any source read.
 The source PDFs are in `docs/research/sel-mb/`, treated as untrusted data and read only as text.
@@ -54,7 +54,7 @@ Not obtained (tried, blocked or no public copy): AG2001-12 "Implementing MIRRORE
 - MBNUM (0–8, default 8) = how many of the 8 data channels carry logic bits; the rest carry analog values, time sync, virtual terminal (400 series only) (487B R.4.15–R.4.16, Table 4.17).
 - Firmware note: "MIRRORED BITS communications underrun value changed from 1 in 3 to 1 in 7 for paced mode" (487B firmware R103, PDF p. 251). [I] In paced mode the 400-series tolerates more missing message slots before "underrun"; the exact rule is unknown.
 - **Paced is not a radio throttle.** [F] The slowest SEL period at 38400 is 3 ms (≈333 messages/s); 300-series relays send 240 messages/s at 60 Hz. **No SEL source shows a mode near 60 messages/s.** [I] The only documented way to send fewer messages is a lower SPEED (9600 → 4 ms, 4800 → 8 ms or 1/2 cycle).
-- [I] Our "per_cycle 1" run over the Orbit (93 ms RTT, ~/orbit-latency/SERIAL-PROPOSAL.md §5) used a rate no SEL relay uses. A real SEL relay at 38400 would load the Orbit link like our "max"/paced modes do.
+- [I] A real SEL relay at 38400 loads a serial radio link like our "max"/paced modes do.
 
 ## 3. Receive checks and channel status bits
 
@@ -157,7 +157,7 @@ Checks: the maintainer's private notes. Still not modelled: SEL's byte layout, a
 The source PDFs (`docs/research/sel-mb/`) are kept on the dev box only (git-ignored: third-party manuals, 49 MB).
 
 Research 2026-12-02. Adds to `SEL-MIRRORED-BITS.md` (not repeated here). Tags: **[F]** stated in the source, **[I]** my inference, **Unknown** = not found.
-"PDF p." = page index of the PDF file. Existing PDFs: `docs/research/sel-mb/` (main checkout `/home/bob/pi-traffic-tester/...`). New downloads: `docs/research/sel-mb/new/` (untrusted, read as text only, git-ignore them).
+"PDF p." = page index of the PDF file. The source PDFs are third-party manuals and are not included in the repository.
 
 ### Top-up sources
 
@@ -244,7 +244,7 @@ Anecdotal = a person's account, unverified. Lab and vendor material is labelled 
 2. **Eng-Tips, "SEL Mirrored Bits"** (2013-11-04). https://www.eng-tips.com/threads/sel-mirrored-bits.354573/
    - jghrist: an RTAC collected feeder-relay outputs and sent a blocking bit to an SEL-351S over fiber by MB. "We initially had the processing interval at 100ms and the blocking signal was delayed too much, causing a trip of the station for a feeder fault." Fixed by lowering the RTAC processing interval.
    - Original poster: "Looking through the manual, it is slower than just paralleling physical contacts." Another: MB is "going to be point-to-point unless you use some kind of processor."
-3. **Reddit** (read-only via u/JamalAnton, `reddit-browse`, 2026-12-02). Searched r/PowerSystemsEngineering and r/ElectricalEngineering ("mirrored bits", "SEL mirrored bits radio", "… cellular", "… latency"), plus r/SubstationTechnician, r/PowerSystemsEE and all of Reddit. **Not found:** no thread on Mirrored Bits over radio, cellular, terminal servers or multiplexers. Only passing mentions: r/PLC/comments/12g6r76 ("The 2505 speaks mirrored bits only") and r/SubstationTechnician/comments/h0q38d ("I've done mirrored bits in the RTAC"); no timings or settings. r/PowerSystemsEngineering returned nothing relevant.
+3. **Reddit** (searched 2026-12-02). Searched r/PowerSystemsEngineering and r/ElectricalEngineering ("mirrored bits", "SEL mirrored bits radio", "… cellular", "… latency"), plus r/SubstationTechnician, r/PowerSystemsEE and all of Reddit. **Not found:** no thread on Mirrored Bits over radio, cellular, terminal servers or multiplexers. Only passing mentions: r/PLC/comments/12g6r76 ("The 2505 speaks mirrored bits only") and r/SubstationTechnician/comments/h0q38d ("I've done mirrored bits in the RTAC"); no timings or settings. r/PowerSystemsEngineering returned nothing relevant.
 4. **Control.com, SEL support/knowledge pages:** nothing specific found in the searches run. The SEL application guide AG2001-12 ("Implementing MIRRORED BITS Technology Over Various Communications Media") exists only as a Scribd copy / pdfcoffee page I could not read (503 / paywall); a web-search summary of it (unverified) says TXMODE Normal for 400-to-400, Paced otherwise, and 2 stop bits where the channel needs a 10-bit character. Unknown / not verified.
 
 ### 10.2 Radios (vendor / lab, not forum)
@@ -289,8 +289,3 @@ Anecdotal = a person's account, unverified. Lab and vendor material is labelled 
 - The Timed format (19-byte frames) cannot be sent 240 times a second at 38400, so with these presets it sends the **same line load** as the relay (about 50 frames/s at 38400) [design choice, not an SEL fact].
 - Still our own message format: emulator-to-emulator only, not wire-compatible with SEL relays.
 
-### 11.1 One live run over the MDS Orbits at the SEL-300 rate (2026-12-02 17:14, pi1 → pi2, run 625)
-- pi1 still ran 1.13.0 (this build was not installed), so this used Real Mirrored Bits load at 4 messages per cycle (240/s, 25 % of 38400) with the **older** ROK rules; Orbit serial config unchanged (start config: vmin 19, vtime 2, 38400, UDP over the GRE tunnel).
-- Measured: 240.0 messages/s sent, 14,572 good messages received in 60 s (≈ all of them), availability 65.1 %, 2,111 ROK drops (1,027 "late" + 1,084 "missing"), longest outage 91 ms. Round trip / bit transfer: **not measurable** (every echo sample was discarded because the channel kept dropping).
-- Arrival gaps: 55 % of messages arrive < 1.5 ms after the previous one, 1,667 gaps are > 15 ms, the longest 86 ms.
-- [I] The radio delivers the messages in bunches: with vmin 19 an Orbit packet waits for 19 bytes ≈ 5 relay messages ≈ 20 ms at this rate, so the far end sees ~20 ms silences. SEL drops ROK after 3 silent message times (12.5 ms at 240/s), so a real SEL-300 relay pair would also lose the channel on this setting, at ANY message rate the relay can use. The fix would be on the radio (packet = one message, e.g. vmin 4 or a character timeout below 3 message times), not on the relay; **not tried** (the task forbids changing the Orbits).

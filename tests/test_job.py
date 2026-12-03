@@ -29,7 +29,7 @@ def client():
 
 def test_clean_job_trims_drops_empty_and_refuses_nonsense():
     assert C.clean_job(None) == {} and C.clean_job({}) == {} and C.clean_job("") == {}
-    assert C.clean_job({"site": "  Center   Point ", "link": "", "by": None, "note": " x ", "other": "ignored"}) == {"site": "Center Point", "note": "x"}
+    assert C.clean_job({"site": "  North   Field ", "link": "", "by": None, "note": " x ", "other": "ignored"}) == {"site": "North Field", "note": "x"}
     assert C.clean_job({"site": 4}) == {"site": "4"}
     with pytest.raises(ValueError, match="at most 80"):
         C.clean_job({"site": "x" * 81})

@@ -214,7 +214,7 @@ def _ip_match(have: Optional[str], want: str) -> bool:
     have = have.lower()
     if have == want:
         return True
-    if want.endswith(".") or want.endswith("/"):               # a prefix: 10.10.10.
+    if want.endswith(".") or want.endswith("/"):               # a prefix: 192.0.2.
         return have.startswith(want.rstrip("/"))
     if "/" in want:                                            # 192.0.2.0/24
         try:

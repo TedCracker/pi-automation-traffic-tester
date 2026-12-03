@@ -72,7 +72,11 @@ For a serial link, connect the two Pis with a null-modem cable and start with **
 | Formal spec and architecture | [docs/SPEC.md](docs/SPEC.md) |
 | Hardware, cabling, serial ports, sniffer | [docs/INSTALL-PI.md](docs/INSTALL-PI.md) |
 
-## For developers
+## Developing / using an AI assistant
+
+Start with **[AGENTS.md](AGENTS.md)** (AI coding tools read it first): code map, running and testing without a Pi, rules and open items. More in [docs/developer/](docs/developer/).
+
+Quick start for the unit tests (system packages and the rest are in AGENTS.md):
 
 ```
 python3 -m venv venv && venv/bin/pip install -r requirements-dev.txt

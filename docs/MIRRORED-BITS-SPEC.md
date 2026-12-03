@@ -64,3 +64,11 @@ A Mirrored Bits test has one choice, `mirrored.codec`, shown in the test setting
 - **Timed (recommended)** = `"trip"`, the DEFAULT for new tests and for the built-in "DER trip — Mirrored Bits mode". Numbered, time-stamped 19-byte frames with the echo of the last frame heard: the round trip of every frame (about 12,000 numbers a minute), lost / out-of-order / corrupted frames counted separately. The time limit is a ONE-WAY limit held against HALF the round trip (`mirrored.limit_basis = "one_way_est"`, shown as an estimate: a true one-way time needs GPS time, not built in). A trip test saved before 1.12.3 (the Orbit "2 s budget" test) keeps `limit_basis = "round_trip"`.
 - **Real Mirrored Bits load** = `"sim"` (SimCodec). Full 4-character messages nonstop like a relay channel: shows whether the channel stays up (ROK / RBAD / CBAD); few round-trip numbers (about 200 a minute from the echo bit).
 Saved tests keep their format (a test saved without one is pinned to `"sim"` at start-up); an edited built-in test adopts the new default only for fields the user never changed. The result, the Results page and the PDF report say which format was used.
+
+## Notes: where the current code differs from sections 3-5 (2026-12)
+These notes win over the text above for **Real Mirrored Bits load** with SEL behaviour (`realism = "sel"`, the default for new `codec = "sim"` tests).
+- A single late message is not rejected. ROK drops when no message arrived for 3 message times (never less than the 5 ms host floor); a rejected message still drops it.
+- While ROK = 0 each bit's fail state (0, 1 or P = hold, default P) goes through the pickup / dropout counts; bits do not jump to a default.
+- The value of 2 good messages to re-assert ROK is documented by SEL (sources in `docs/research/SEL-MIRRORED-BITS.md`), no longer an assumption.
+- After 2 errors in a row an end sends an attention (re-sync) message until the other end answers.
+Older saved tests (`realism = "legacy"`) and the Timed format still follow sections 3-5. Code: `traffic_tester/mbemu/status.py`, `engine.py`.
